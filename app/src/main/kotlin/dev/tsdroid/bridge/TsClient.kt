@@ -84,6 +84,9 @@ class TsClient {
         // therefore coalesced and paced below that budget (about 0.7 commands/s).
         private const val AWAY_SEND_DEBOUNCE_MS = 600L
         private const val CLIENT_UPDATE_MIN_INTERVAL_MS = 1_500L
+
+        /** Space between per-client `requeststreaminfo` commands to stay under the flood limit. */
+        private const val STREAM_POLL_SPACING_MS = 120L
         private const val FLOOD_RETRY_DELAY_MS = 10_000L
 
         // A raw TS6 stream command just went out, so a "command not found" /
@@ -756,8 +759,16 @@ class TsClient {
      * `requeststreaminfo clid=<id>` command.
      */
     fun requestStreamInfo(clientIds: Collection<Int>) {
-        for (id in clientIds) {
-            sendRawCommand("requeststreaminfo", listOf("clid" to id.toString()))
+        val ids = clientIds.toList()
+        if (ids.isEmpty()) return
+        // One command per client, spaced out: a burst for every member on the
+        // server trips TS3 anti-flood, which then silently swallows the next
+        // poll (and the viewer's joinstreamrequest).
+        clientCoroutineScope.launch {
+            for (id in ids) {
+                sendRawCommand("requeststreaminfo", listOf("clid" to id.toString()))
+                delay(STREAM_POLL_SPACING_MS)
+            }
         }
     }
 

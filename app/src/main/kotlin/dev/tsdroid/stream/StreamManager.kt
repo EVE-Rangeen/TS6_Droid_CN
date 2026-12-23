@@ -53,8 +53,8 @@ data class StreamViewerState(
 object StreamManager {
     private const val TAG = "StreamManager"
 
-    private const val POLL_INTERVAL_MS = 3_000L
-    private const val POLL_SETTLE_MS = 2_000L
+    private const val POLL_INTERVAL_MS = 4_000L
+    private const val POLL_SETTLE_MS = 3_000L
     private const val JOIN_TIMEOUT_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val RECONNECT_TIMEOUT_MS = 8_000L
