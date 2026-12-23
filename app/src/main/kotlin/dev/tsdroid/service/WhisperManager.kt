@@ -20,6 +20,10 @@ object WhisperManager {
     /** The capture path, so a hold can open and close the microphone itself. */
     private var audioBridge: AudioBridge? = null
 
+    /** Per-server persistence; absent when used without a server address. */
+    private var store: WhisperTargetsStore? = null
+    private var serverAddress: String? = null
+
     /** Current target list. Compose observes this directly. */
     var targets: WhisperTargets by mutableStateOf(WhisperTargets())
         private set
@@ -32,11 +36,22 @@ object WhisperManager {
         private set
     val canHold: Boolean get() = targets.isNotEmpty && !isHolding
 
-    fun attach(client: TsClient, audio: AudioBridge) {
+    fun attach(
+        client: TsClient,
+        audio: AudioBridge,
+        store: WhisperTargetsStore? = null,
+        address: String? = null,
+    ) {
         if (tsClient !== client) owner = null
         tsClient = client
         audioBridge = audio
+        this.store = store
+        serverAddress = address?.trim()?.takeIf { it.isNotEmpty() }
         isRouted = false
+        if (store != null && serverAddress != null) {
+            targets = store.load(serverAddress!!)
+            Log.i(TAG, "Whisper targets restored for $serverAddress: ${describe()}")
+        }
         if (isHolding) {
             audio.routeVoice(voiceTargets(), whisper = true) { isRouted = it }
         } else {
@@ -47,9 +62,18 @@ object WhisperManager {
     fun detach() {
         tsClient = null
         audioBridge = null
+        store = null
+        serverAddress = null
         targets = WhisperTargets()
         owner = null
         isRouted = false
+    }
+
+    /** Write the current list for the server we are attached to. */
+    private fun persist() {
+        val s = store ?: return
+        val addr = serverAddress ?: return
+        s.save(addr, targets)
     }
 
     fun beginHoldWithMic(source: Owner): Boolean {
@@ -89,6 +113,7 @@ object WhisperManager {
             return false
         }
         targets = updated
+        persist()
         Log.i(TAG, "Whisper targets: ${describe()}")
         return true
     }
@@ -110,6 +135,7 @@ object WhisperManager {
             return false
         }
         targets = updated
+        persist()
         Log.i(TAG, "Whisper targets: ${describe()}")
         return true
     }
@@ -128,6 +154,7 @@ object WhisperManager {
             return false
         }
         targets = updated
+        persist()
         Log.i(TAG, "Whisper targets: ${describe()}")
         return true
     }
@@ -136,6 +163,7 @@ object WhisperManager {
     fun replaceTargets(next: WhisperTargets): Boolean {
         if (isHolding || next.size > WhisperRouting.MAX_TARGETS) return false
         targets = next
+        persist()
         return true
     }
 
@@ -143,7 +171,9 @@ object WhisperManager {
     fun stop() {
         if (targets.isEmpty && !isHolding) return
         owner?.let(::endHoldWithMic)
+        if (targets.isEmpty) return
         targets = WhisperTargets()
+        persist()
         Log.i(TAG, "Whisper list cleared")
     }
 
@@ -159,6 +189,7 @@ object WhisperManager {
             return false
         }
         targets = updated
+        persist()
         Log.i(TAG, "Whisper targets: ${describe()}")
         return true
     }

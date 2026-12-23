@@ -222,6 +222,8 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
     
     lateinit var avatarCache: AvatarCache
         private set
+    lateinit var whisperTargetsStore: WhisperTargetsStore
+        private set
 
     // ── Floating window state ────────────────────────────────────────────────
     /** Whether the Activity is on screen. The window is for the times it is not. */
@@ -358,6 +360,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         savedStateRegistryController.performRestore(null)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         avatarCache = AvatarCache(applicationContext.cacheDir)
+        whisperTargetsStore = WhisperTargetsStore(applicationContext)
         audioBridge = AudioBridge(applicationContext, tsClient)
         audioBridge.initialize()
         val settings = SettingsStore(this)
@@ -1200,7 +1203,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
             val restoredProcess = isReconnect && sessionParams == null
             audioBridge.awaitChannel(waiting = isReconnect, confirmed = !restoredProcess)
             audioBridge.startSession()
-            WhisperManager.attach(tsClient, audioBridge)
+            WhisperManager.attach(tsClient, audioBridge, whisperTargetsStore, address)
             StreamManager.attach(tsClient, applicationContext)
             if (microphoneAllowed()) {
                 audioBridge.startCapture()
