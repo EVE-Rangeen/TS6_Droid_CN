@@ -87,3 +87,15 @@ index afad689..a4cc2c3 100644
  						#[cfg(feature = "audio")]
  						StreamItem::Audio(i) => SyncStreamItem::Audio(i),
  						StreamItem::IdentityLevelIncreasing(i) => {
+diff --git a/utils/tsproto-structs/declarations/Book.toml b/utils/tsproto-structs/declarations/Book.toml
+index 55ae61a..414aabf 100644
+--- a/utils/tsproto-structs/declarations/Book.toml
++++ b/utils/tsproto-structs/declarations/Book.toml
+@@ -176,6 +176,7 @@ properties = [
+ 	{ name="AwayMessage", type="str", opt=true, doc="Contains the away message if the client is away" },
+ 	{ name="ClientType", type="ClientType", doc="If this client is a server query or not" },
+ 	{ name="AvatarHash", type="str", doc="MD5 hash of the avatar, used to retrieve the avatar" },
++	{ name="MyTeamSpeakAvatar", type="str", opt=true, doc="myTeamSpeak avatar reference (e.g. `2,https://...`)" },
+ 	{ name="TalkPower", type="i32" },
+ 	{ name="TalkPowerRequest", type="TalkPowerRequest", opt=true, doc="Contains a message and timestamp from the client if he requests talk power" },
+ 	{ name="Description", type="str" },

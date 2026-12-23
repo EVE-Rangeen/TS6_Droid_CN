@@ -1579,5 +1579,5 @@ private fun User.withTalking(talking: Boolean): User = User(
     talking, isInputMuted, isOutputMuted, hasInputHardware, hasOutputHardware,
     isAway, isRecording, isPrioritySpeaker, isChannelCommander, isTalker,
     talkPower, awayMessage, serverGroups, channelGroup,
-    platform, version, country, description, avatarId, iconId,
+    platform, version, country, description, avatarId, myTeamSpeakAvatar, iconId,
 )

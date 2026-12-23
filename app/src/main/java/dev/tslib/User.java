@@ -29,6 +29,7 @@ public class User {
     public final String country;
     public final String description;
     public final String avatarId;
+    public final String myTeamSpeakAvatar;
     public final long iconId;
 
     public User(int id, String uid, long databaseId, long channelId,
@@ -41,7 +42,7 @@ public class User {
                 long[] serverGroups, long channelGroup,
                 String platform, String version,
                 String country, String description,
-                String avatarId, long iconId) {
+                String avatarId, String myTeamSpeakAvatar, long iconId) {
         this.id = id;
         this.uid = uid;
         this.databaseId = databaseId;
@@ -67,7 +68,26 @@ public class User {
         this.country = country;
         this.description = description;
         this.avatarId = avatarId;
+        this.myTeamSpeakAvatar = myTeamSpeakAvatar;
         this.iconId = iconId;
+    }
+
+    public User(int id, String uid, long databaseId, long channelId,
+                String nickname, byte clientType, boolean isTalking,
+                boolean isInputMuted, boolean isOutputMuted,
+                boolean hasInputHardware, boolean hasOutputHardware,
+                boolean isAway, boolean isRecording,
+                boolean isPrioritySpeaker, boolean isChannelCommander,
+                boolean isTalker, int talkPower, String awayMessage,
+                long[] serverGroups, long channelGroup,
+                String platform, String version,
+                String country, String description,
+                String avatarId, long iconId) {
+        this(id, uid, databaseId, channelId, nickname, clientType, isTalking,
+             isInputMuted, isOutputMuted, hasInputHardware, hasOutputHardware,
+             isAway, isRecording, isPrioritySpeaker, isChannelCommander,
+             isTalker, talkPower, awayMessage, serverGroups, channelGroup,
+             platform, version, country, description, avatarId, null, iconId);
     }
 
     public User(int id, String uid, long databaseId, long channelId,
@@ -85,7 +105,7 @@ public class User {
              isInputMuted, isOutputMuted, hasInputHardware, hasOutputHardware,
              isAway, isRecording, isPrioritySpeaker, isChannelCommander,
              isTalker, talkPower, awayMessage, serverGroups, channelGroup,
-             platform, version, country, description, avatarId, 0L);
+             platform, version, country, description, avatarId, null, 0L);
     }
 
     /**
