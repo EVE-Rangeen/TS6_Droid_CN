@@ -12,17 +12,24 @@ import dev.tsdroid.bridge.WhisperVoiceTargets
  * layer sends group-whisper packets and the server delivers them to whoever
  * holds the group at that moment, so the list never has to be rebuilt when
  * someone joins the group or comes online.
+ *
+ * [allClientsFamily] is the desktop whisper list's Group / All Clients /
+ * Full Family entry: everyone in the complete channel family of the channel we
+ * are in when speaking. Like a group it is one server-resolved target.
  */
 data class WhisperTargets(
     val clients: List<String> = emptyList(),
     val channels: List<Long> = emptyList(),
     val groups: List<Long> = emptyList(),
+    val allClientsFamily: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = clients.isEmpty() && channels.isEmpty() && groups.isEmpty()
+    val isEmpty: Boolean
+        get() = clients.isEmpty() && channels.isEmpty() && groups.isEmpty() && !allClientsFamily
 
     val isNotEmpty: Boolean get() = !isEmpty
 
-    val size: Int get() = clients.size + channels.size + groups.size
+    val size: Int
+        get() = clients.size + channels.size + groups.size + if (allClientsFamily) 1 else 0
 
     fun hasClient(key: String): Boolean = clients.contains(key)
 
@@ -51,6 +58,16 @@ data class WhisperTargets(
         groups.contains(groupId) -> copy(groups = groups - groupId)
         !canAdd() -> this
         else -> copy(groups = groups + groupId)
+    }
+
+    /**
+     * Add or remove the Group / All Clients / Full Family entry. Turning it on
+     * takes one target slot, like any other entry of the desktop whisper list.
+     */
+    fun toggleAllClientsFamily(): WhisperTargets = when {
+        allClientsFamily -> copy(allClientsFamily = false)
+        !canAdd() -> this
+        else -> copy(allClientsFamily = true)
     }
 }
 
@@ -97,9 +114,9 @@ object WhisperRouting {
         val channels = targets.channels.distinct().sorted().toLongArray()
         val groups = targets.groups.distinct().sorted().toLongArray()
 
-        if (clients.isEmpty() && channels.isEmpty() && groups.isEmpty()) {
+        if (clients.isEmpty() && channels.isEmpty() && groups.isEmpty() && !targets.allClientsFamily) {
             return WhisperVoiceTargets(intArrayOf(DROP_SENTINEL_CLIENT_ID), LongArray(0), LongArray(0))
         }
-        return WhisperVoiceTargets(clients, channels, groups)
+        return WhisperVoiceTargets(clients, channels, groups, targets.allClientsFamily)
     }
 }

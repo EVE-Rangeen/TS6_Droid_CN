@@ -71,6 +71,55 @@ class WhisperTargetsTest {
     }
 
     @Test
+    fun `all clients full family is a single server-resolved group target`() {
+        val targets = WhisperTargets(allClientsFamily = true)
+        val voice = WhisperRouting.resolve(targets, online(uidAlice to 4))
+        // Handed to the native layer as the Group / All Clients / Full Family
+        // flag; the server resolves the channel family, just like a group.
+        assertTrue(voice.allClientsFamily)
+        assertArrayEquals(intArrayOf(), voice.clients)
+        assertArrayEquals(longArrayOf(), voice.channels)
+        assertArrayEquals(longArrayOf(), voice.groups)
+    }
+
+    @Test
+    fun `all clients family stays active when listed clients are offline`() {
+        val targets = WhisperTargets(clients = listOf(uidAlice), allClientsFamily = true)
+        val voice = WhisperRouting.resolve(targets, online())
+        // No drop sentinel: the family entry still reaches listeners.
+        assertTrue(voice.allClientsFamily)
+        assertArrayEquals(intArrayOf(), voice.clients)
+        assertFalse(voice.clients.contains(WhisperRouting.DROP_SENTINEL_CLIENT_ID))
+    }
+
+    @Test
+    fun `toggling all clients family adds and removes it`() {
+        val added = WhisperTargets().toggleAllClientsFamily()
+        assertTrue(added.allClientsFamily)
+        assertEquals(1, added.size)
+        val removed = added.toggleAllClientsFamily()
+        assertFalse(removed.allClientsFamily)
+        assertTrue(removed.isEmpty)
+    }
+
+    @Test
+    fun `all clients family shares the whisper target cap`() {
+        var targets = WhisperTargets()
+        repeat(WhisperRouting.MAX_TARGETS) { index -> targets = targets.toggleClient("uid-$index") }
+        assertFalse(targets.canAdd())
+        assertEquals(targets, targets.toggleAllClientsFamily())
+        val freed = targets.toggleClient("uid-0").toggleAllClientsFamily()
+        assertEquals(WhisperRouting.MAX_TARGETS, freed.size)
+        assertTrue(freed.allClientsFamily)
+    }
+
+    @Test
+    fun `isNotEmpty tracks the all clients family entry too`() {
+        assertTrue(WhisperTargets(allClientsFamily = true).isNotEmpty)
+        assertFalse(WhisperTargets().allClientsFamily)
+    }
+
+    @Test
     fun `an offline client does not disable a group target`() {
         // The listed client is gone but the group still resolves natively, so the
         // whisper set must stay a real set rather than the drop sentinel.

@@ -114,6 +114,24 @@ object WhisperManager {
         return true
     }
 
+    /**
+     * Toggle the desktop whisper list's Group / All Clients / Full Family entry:
+     * everyone in the complete channel family of our current channel.
+     *
+     * @return false when the list is full and the entry could not be added
+     */
+    fun toggleAllClientsFamily(): Boolean {
+        if (isHolding) return false
+        val updated = targets.toggleAllClientsFamily()
+        if (updated == targets) {
+            Log.w(TAG, "Whisper list is full (${WhisperRouting.MAX_TARGETS}); all-clients family not added")
+            return false
+        }
+        targets = updated
+        Log.i(TAG, "Whisper targets: ${describe()}")
+        return true
+    }
+
     /** Publish one confirmed edit. Never change recipients under a held microphone. */
     fun replaceTargets(next: WhisperTargets): Boolean {
         if (isHolding || next.size > WhisperRouting.MAX_TARGETS) return false
@@ -146,7 +164,8 @@ object WhisperManager {
     }
 
     private fun describe() =
-        "${targets.clients.size} client(s), ${targets.channels.size} channel(s), ${targets.groups.size} group(s)"
+        "${targets.clients.size} client(s), ${targets.channels.size} channel(s), " +
+            "${targets.groups.size} group(s), all-clients family=${targets.allClientsFamily}"
 
     private fun voiceTargets() = WhisperRouting.resolve(targets, onlineClientIds())
 

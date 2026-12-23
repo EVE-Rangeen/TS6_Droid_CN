@@ -278,6 +278,9 @@
     <string name="whisper_group_members">%1$d en ligne</string>
     <string name="whisper_group_fallback">Groupe n° %1$d</string>
     <string name="whisper_groups_unavailable">Le serveur n’a pas encore envoyé sa liste de groupes</string>
+    <string name="whisper_all_clients_family">Tous les clients · famille complète</string>
+    <string name="whisper_all_clients_family_detail">Groupe : tous les clients · canal cible : famille complète du canal actuel</string>
+    <string name="whisper_all_clients_family_short">Famille complète</string>
     <string name="whisper_no_members">Aucun membre ajouté individuellement - utilisez le bouton de chuchotement sur une ligne de membre</string>
     <string name="away_status_title">Statut</string>
     <string name="away_status_hint">Votre statut est visible des autres membres. « Ne pas déranger » coupe aussi le microphone jusqu’au retour en ligne.</string>

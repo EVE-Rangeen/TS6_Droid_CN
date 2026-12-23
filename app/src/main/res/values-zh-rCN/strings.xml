@@ -278,6 +278,9 @@
     <string name="whisper_group_members">%1$d 人在线</string>
     <string name="whisper_group_fallback">用户组 #%1$d</string>
     <string name="whisper_groups_unavailable">服务器尚未返回用户组列表</string>
+    <string name="whisper_all_clients_family">全体客户端 · 完整频道家族</string>
+    <string name="whisper_all_clients_family_detail">Group：All Clients · Target Channel：Full Family（当前频道的全部父级与子频道）</string>
+    <string name="whisper_all_clients_family_short">完整频道家族</string>
     <string name="whisper_no_members">还没有单独添加的成员，可在成员行点密聊按钮添加</string>
     <string name="away_status_title">状态</string>
     <string name="away_status_hint">状态对其他成员可见；勿扰会同时关闭麦克风，直到切回在线。</string>

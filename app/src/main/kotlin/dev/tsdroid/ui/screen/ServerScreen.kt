@@ -879,6 +879,9 @@ private fun whisperTargetLabel(
             val group = groups.firstOrNull { it.id == id }
             add(group?.name ?: stringResource(R.string.whisper_group_fallback, id))
         }
+        if (targets.allClientsFamily) {
+            add(stringResource(R.string.whisper_all_clients_family_short))
+        }
     }
     return names.joinToString(", ")
 }

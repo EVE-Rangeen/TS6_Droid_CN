@@ -277,6 +277,9 @@
     <string name="whisper_group_members">%1$d online</string>
     <string name="whisper_group_fallback">Group #%1$d</string>
     <string name="whisper_groups_unavailable">The server has not sent its group list yet</string>
+    <string name="whisper_all_clients_family">All clients · full channel family</string>
+    <string name="whisper_all_clients_family_detail">Group: All Clients · Target Channel: Full Family (current channel, its parents and all their subchannels)</string>
+    <string name="whisper_all_clients_family_short">Full family</string>
     <string name="whisper_no_members">No individually added members yet - use the whisper button on a member row</string>
     <string name="away_status_title">Status</string>
     <string name="away_status_hint">Others see your status. Do not disturb also closes your microphone until you go back online.</string>

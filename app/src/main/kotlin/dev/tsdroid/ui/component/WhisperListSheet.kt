@@ -94,6 +94,18 @@ fun WhisperListSheet(
                     )
                 }
                 else -> {
+                    // Desktop whisper list entry: List Type Group, Group Type
+                    // All Clients, Target Channel Full Family. It is a group
+                    // whisper resolved by the server, not a snapshot of members.
+                    item(key = "all_clients_family") {
+                        CheckRow(
+                            checked = draft.allClientsFamily,
+                            title = stringResource(R.string.whisper_all_clients_family),
+                            detail = stringResource(R.string.whisper_all_clients_family_detail),
+                            enabled = draft.allClientsFamily || draft.canAdd(),
+                            onClick = { draft = draft.toggleAllClientsFamily() },
+                        )
+                    }
                     if (groups.isEmpty()) item { Text(stringResource(R.string.whisper_groups_unavailable)) }
                     items(groups, key = { "group_${it.id}" }) { group ->
                         CheckRow(
