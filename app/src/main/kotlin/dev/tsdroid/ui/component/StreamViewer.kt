@@ -1,9 +1,12 @@
 package dev.tsdroid.ui.component
 
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -296,27 +302,47 @@ private fun EndedView(state: StreamViewerState) {
 
 @Composable
 private fun StreamVideoSurface(modifier: Modifier = Modifier) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            SurfaceViewRenderer(ctx).apply {
-                val egl = StreamManager.eglContext()
-                if (egl != null) {
-                    init(egl, null)
-                    setEnableHardwareScaler(true)
-                    setMirror(false)
-                    // Screen shares and window streams are usually landscape:
-                    // letterbox them instead of cropping to the portrait view.
-                    setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                    StreamManager.bindRenderer(this)
+    // Match the surface to the decoded frame's aspect ratio so landscape screen
+    // shares are letterboxed instead of cropped on a portrait screen.
+    var aspect by remember { mutableFloatStateOf(0f) }
+    val main = remember { Handler(Looper.getMainLooper()) }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        AndroidView(
+            modifier = if (aspect > 0f) {
+                Modifier.fillMaxWidth().aspectRatio(aspect)
+            } else {
+                Modifier.fillMaxSize()
+            },
+            factory = { ctx ->
+                SurfaceViewRenderer(ctx).apply {
+                    val egl = StreamManager.eglContext()
+                    if (egl != null) {
+                        init(egl, object : RendererCommon.RendererEvents {
+                            override fun onFirstFrameRendered() {}
+
+                            override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
+                                val rotated = rotation % 180 != 0
+                                val w = if (rotated) height else width
+                                val h = if (rotated) width else height
+                                if (w > 0 && h > 0) {
+                                    val a = w.toFloat() / h.toFloat()
+                                    main.post { aspect = a }
+                                }
+                            }
+                        })
+                        setEnableHardwareScaler(true)
+                        setMirror(false)
+                        setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                        StreamManager.bindRenderer(this)
+                    }
                 }
-            }
-        },
-        onRelease = { view ->
-            StreamManager.unbindRenderer(view)
-            runCatching { view.release() }
-        },
-    )
+            },
+            onRelease = { view ->
+                StreamManager.unbindRenderer(view)
+                runCatching { view.release() }
+            },
+        )
+    }
 }
 
 @Composable
