@@ -88,6 +88,7 @@ import dev.tsdroid.ui.component.SessionDock
 import dev.tsdroid.ui.component.TAB_SWITCH_MS
 import dev.tsdroid.ui.component.SessionHeader
 import dev.tsdroid.ui.component.ShareTarget
+import dev.tsdroid.ui.component.StreamViewerOverlay
 import dev.tsdroid.ui.component.UserPanelSheet
 import dev.tsdroid.ui.component.WhisperListSheet
 import dev.tsdroid.ui.component.WhisperTextSheet
@@ -138,6 +139,7 @@ fun ServerScreen(
     val mutedUserIds by viewModel.mutedUserIds.collectAsStateWithLifecycle()
     val whisperTalkingUserIds by viewModel.whisperTalkingUserIds.collectAsStateWithLifecycle()
     val serverGroups by viewModel.serverGroups.collectAsStateWithLifecycle()
+    val streams by viewModel.streams.collectAsStateWithLifecycle()
 
     // Channel groups (id + name) for the member panel's channel-group row.
     val channelGroups by viewModel.channelGroups.collectAsStateWithLifecycle()
@@ -432,6 +434,8 @@ fun ServerScreen(
                     whisperTargetKeys = whisperTargets.clients.toSet(),
                     whisperTalkingUserIds = whisperTalkingUserIds,
                     whisperModeActive = WhisperManager.isRouted,
+                    streamingUserIds = streams.keys,
+                    onWatchStream = { user -> viewModel.openStream(user.id) },
                     channelIcons = channelIcons,
                     userAvatars = userAvatars,
                     selfId = viewModel.myClientId,
@@ -696,6 +700,9 @@ fun ServerScreen(
             onDismiss = { awaySheetOpen = false },
         )
     }
+
+    // TeamSpeak 6 stream viewer (preview -> Enter -> WebRTC receive)
+    StreamViewerOverlay()
 
     // Image preview overlay (bitmap is pre-decoded off the main thread)
     if (previewImageBitmap != null) {

@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.RadioButtonChecked
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +62,10 @@ fun UserItem(
     isWhisperTalking: Boolean = false,
     /** The local microphone is on a whisper target set right now. */
     isWhisperModeActive: Boolean = false,
+    /** This member is broadcasting a TeamSpeak 6 stream right now. */
+    isStreaming: Boolean = false,
+    /** Green live button tapped: open the stream preview. */
+    onWatchStream: (() -> Unit)? = null,
     isSelf: Boolean = false,
 ) {
     Box(modifier = modifier) {
@@ -124,6 +131,26 @@ fun UserItem(
                 Spacer(Modifier.width(2.dp))
             }
             
+            // Green live button on the right of a streaming member, like the
+            // TeamSpeak 6 desktop client. Tapping it only opens the preview.
+            if (isStreaming && onWatchStream != null) {
+                FilledIconButton(
+                    onClick = onWatchStream,
+                    modifier = Modifier.size(34.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = Color(0xFF2E7D32),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        Icons.Default.LiveTv,
+                        contentDescription = stringResource(R.string.stream_watch),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(2.dp))
+            }
+
             // Inline whisper toggle. Whispering to yourself is meaningless, so
             // the own row never shows it.
             if (onToggleWhisper != null && !isSelf) {

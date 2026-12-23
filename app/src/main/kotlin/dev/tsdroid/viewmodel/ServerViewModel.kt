@@ -260,6 +260,11 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
     private val _users = MutableStateFlow<List<User>>(emptyList())
     val users: StateFlow<List<User>> = _users.asStateFlow()
 
+    // Live streams advertised by the server (streamer client id -> stream),
+    // driving the green live button next to a member.
+    private val _streams = MutableStateFlow<Map<Int, dev.tsdroid.stream.LiveStream>>(emptyMap())
+    val streams: StateFlow<Map<Int, dev.tsdroid.stream.LiveStream>> = _streams.asStateFlow()
+
     private val _serverInfo = MutableStateFlow<ServerInfo?>(null)
     val serverInfo: StateFlow<ServerInfo?> = _serverInfo.asStateFlow()
 
@@ -466,6 +471,9 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
                     _rawUsers.value = it
                     syncUserAudio(it)
                 }
+            }
+            viewModelScope.launch {
+                service.tsClient.streams.collect { _streams.value = it }
             }
             viewModelScope.launch {
                 // Server groups (id + name) for the whisper list picker
@@ -874,6 +882,11 @@ class ServerViewModel(application: Application) : AndroidViewModel(application) 
         _privateMessages.value = current
         pendingOwnEchoes.addLast(PendingEcho("private", resolvedKey, text, System.currentTimeMillis()))
         scheduleSave()
+    }
+
+    /** Open the stream preview for a streaming member (green live button). */
+    fun openStream(userId: Int) {
+        dev.tsdroid.stream.StreamManager.openPreview(userId)
     }
 
     fun moveToChannel(channelId: Long) {

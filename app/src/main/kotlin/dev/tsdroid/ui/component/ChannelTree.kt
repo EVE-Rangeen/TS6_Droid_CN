@@ -73,6 +73,8 @@ fun ChannelTree(
     whisperTargetKeys: Set<String> = emptySet(),
     whisperTalkingUserIds: Set<Int> = emptySet(),
     whisperModeActive: Boolean = false,
+    streamingUserIds: Set<Int> = emptySet(),
+    onWatchStream: ((User) -> Unit)? = null,
     channelIcons: Map<Long, ImageBitmap> = emptyMap(),
     userAvatars: Map<String, ImageBitmap> = emptyMap(),
     selfId: Int? = null,
@@ -160,6 +162,8 @@ fun ChannelTree(
                             isWhisperTarget = PrivateConversations.keyFor(item.user.uid, item.user.id) in whisperTargetKeys,
                             isWhisperTalking = item.user.id in whisperTalkingUserIds,
                             isWhisperModeActive = whisperModeActive,
+                            isStreaming = item.user.id in streamingUserIds,
+                            onWatchStream = onWatchStream?.let { { it(item.user) } },
                             isSelf = item.user.id == selfId,
                         )
                     }

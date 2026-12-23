@@ -44,6 +44,7 @@ import dev.tsdroid.TsDroidApp
 import dev.tsdroid.bridge.AudioBridge
 import dev.tsdroid.bridge.AvatarCache
 import dev.tsdroid.bridge.TsClient
+import dev.tsdroid.stream.StreamManager
 import dev.tsdroid.bridge.isChannelFull
 import dev.tsdroid.data.AwayStatus
 import dev.tsdroid.data.BookmarkStore
@@ -1150,6 +1151,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         }
         if (tsClient.isConnected || audioBridge.isCapturing.value) audioBridge.stopCapture()
         WhisperManager.detach()
+        StreamManager.detach()
         sessionStatus = AwayStatus.ONLINE
         sessionAwayMessage = ""
         tsClient.forgetAway()
@@ -1199,6 +1201,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
             audioBridge.awaitChannel(waiting = isReconnect, confirmed = !restoredProcess)
             audioBridge.startSession()
             WhisperManager.attach(tsClient, audioBridge)
+            StreamManager.attach(tsClient, applicationContext)
             if (microphoneAllowed()) {
                 audioBridge.startCapture()
             } else {
@@ -1298,6 +1301,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         audioBridge.stopCapture()
         releaseWakeLock()
         WhisperManager.detach()
+        StreamManager.detach()
     }
 
     private fun unregisterNetworkCallback() {
@@ -1322,6 +1326,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         hideFloatingWindow()
         releaseWakeLock()
         WhisperManager.detach()
+        StreamManager.detach()
         serviceViewModelStore.clear()
         audioBridge.stopCapture()
         // Native disconnect can wait for a server reply. Do not stall the main thread.
@@ -1337,6 +1342,7 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
         audioBridge.stopCapture()
         releaseWakeLock()
         WhisperManager.detach()
+        StreamManager.detach()
         isStopping = false
         restartRequestedWhileStopping = false
         instance = this
