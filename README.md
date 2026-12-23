@@ -2,7 +2,7 @@
 
 一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，切到游戏后也能用悬浮窗控制麦克风。基于 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化并持续改进。
 
-**[下载最新 APK](https://github.com/YUAXI/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志)
+**[下载最新 APK](https://github.com/EVE-Rangeen/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志)
 
 ## 交流与反馈
 
@@ -29,7 +29,8 @@ QQ群号 **1140408674**
 | --- | --- |
 | 频道语音 | 按住说话、语音激活或开放麦克风。可调输入与输出增益、语音阈值和成员音量。 |
 | 通话诊断 | 服务器页面右上角「更多 → 通话诊断」可查看收发统计、实际设备及音效状态，并切换通话设备。 |
-| 密聊 | 选择单人、多人、频道或服务器组，按住密聊键定向发言。 |
+| 密聊 | 选择单人、多人、频道、服务器组或全体客户端（完整频道家族），按住密聊键定向发言。 |
+| 直播观看 | 成员正在直播时右侧显示绿色按钮，打开预览后点击「进入直播」观看 TeamSpeak 6 屏幕共享（仅观看，不含手机端发起直播）。 |
 | 群聊与私信 | 跟手滑动切换会话，支持复制、引用、图片、视频封面及网页摘要。 |
 | 个人资料 | 更换头像、修改临时昵称、查看成员组，切换在线、离开和勿扰状态。 |
 | 后台悬浮窗 | 查看发言人、消息和频道成员，切换频道或控制麦克风及耳机。 |
@@ -55,7 +56,8 @@ QQ群号 **1140408674**
 - **密聊**按住时直接发言，无需超过语音激活阈值。路由切换失败时暂停发送，松手后尝试恢复频道路由。详见[语音维护与验证](docs/voice-maintenance.md)。
 - **换机前**请先导出并安全保存 `identity.ini`，不要将身份文件发给他人。
 - **自动重连**默认开启，可在「设置」中关闭。
-- **检查更新**在启动或从后台重新打开应用时自动进行。发现新版本后会弹窗显示更新说明，点击「立即更新」才会下载。也可以在「设置 → 更多」里手动检查。
+- **检查更新**在启动或从后台重新打开应用时自动进行，读取本仓库（EVE-Rangeen/TS6_Droid_CN）的 Release。发现新版本后会弹窗显示更新说明，点击「立即更新」才会下载；点击「忽略此版本」后不再提示该版本。也可以在「设置 → 更多」里手动检查。
+- **观看直播**：正在直播的成员右侧会出现绿色直播按钮。点它只打开预览，再点「进入直播」才会请求加入并与主播建立 P2P 连接；直播画面与声音来自对方的共享流（声音走媒体音量），退出观看或主播结束直播会自动断开。
 - **自动恢复会话**会在应用私有的非备份目录保存连接信息，包含明文服务器密码。主动断开或关闭恢复后会清除记录。
 - **聊天预览**默认自动加载图片、预览收到的网页并显示视频链接缩略图。加载时手机会直接访问相关网站，可在「设置 → 聊天」中分别关闭。
 
@@ -108,7 +110,12 @@ keytool -genkey -v -keystore release.keystore -alias ts6droid -keyalg RSA -keysi
 
 ## 技术架构与配置
 
-界面使用 Jetpack Compose，语音核心使用 Rust。重建本版 ARM64 原生库时，在此前密聊和状态补丁的基础上应用[头像同步补丁](patches/tslib_multi-8e0bc11-avatars.patch)。
+界面使用 Jetpack Compose，语音核心使用 Rust，TS6 直播观看使用 WebRTC（`io.getstream:stream-webrtc-android`）。重建本版 ARM64 原生库时，在此前密聊、状态和头像同步补丁的基础上，还需要：
+
+- [tsclientlib 未知命令补丁](patches/tsclientlib-3fbfa26-unknown-commands.patch)：让 `notifystream*`、`notifyrespondjoinstreamrequest` 等 TS6 服务器命令不再被丢弃，逐段回传名称与参数
+- [TS6 直播与频道家族密聊补丁](patches/tslib_multi-8e0bc11-ts6-stream-whisper-family.patch)：新增 `send_raw_command` / `RawCommand` 事件，以及 Group / All Clients / Full Family 群组密聊报文
+
+直播发现通过 `requeststreaminfo` 轮询，观看时按 `joinstreamrequest` → `notifyrespondjoinstreamrequest`（SDP offer）→ `streamsignaling`（answer / ICE）完成 P2P 建连；手机端只接收媒体，不发送音视频。
 
 关于底层 Rust 架构、本地编译环境搭建等技术细节，请参考原作者仓库：
 
@@ -131,6 +138,13 @@ keytool -genkey -v -keystore release.keystore -alias ts6droid -keyalg RSA -keysi
 </a>
 
 ## 更新日志
+
+### v2.3.0-Han-Rangeen（2026-12-23）
+
+- 新增观看 TeamSpeak 6 直播 / 屏幕共享：成员直播时右侧显示绿色按钮，打开预览后二次点击「进入直播」建立 P2P 连接，可接收画面与直播声音（仅观看，不支持手机端发起直播）。
+- 密聊目标新增「Group / All Clients / Full Family」：服务器组分区可开启「全体客户端 · 完整频道家族」，按当前频道的完整家族投递。
+- 更新检查读取本仓库 Release，更新弹窗新增「忽略此版本」，忽略后不再提示该版本。
+- 版本号格式改为 `2.x.x-Han-Rangeen`，本版为 `2.3.0-Han-Rangeen`（versionCode 18）。
 
 ### v2.2.2-Han（2026-12-21）
 

@@ -1,13 +1,13 @@
 name: Android Release (Signed APK → GitHub Release)
 
-# 推送 v*.*.*-Han 格式的 tag 自动构建正式签名包并发布 Release。
+# 推送 v*.*.*-Han-Rangeen 格式的 tag 自动构建正式签名包并发布 Release。
 # 应用内「检查更新」读取的就是这里发布的 latest 正式 Release：
 #   - Release 必须是正式发布（非 draft / 非 prerelease）
 #   - 资产里有且仅有一个 .apk（UpdateChecker 取第一个以 .apk 结尾的资产）
 on:
   push:
     tags:
-      - 'v*.*.*-Han'
+      - 'v*.*.*-Han-Rangeen'
   # 允许手动重跑：在 Actions 页面选择某个 tag 作为 ref 触发即可，
   # GITHUB_REF_NAME 仍然是 tag 名，产物与推送 tag 完全一致。
   workflow_dispatch:
@@ -86,15 +86,15 @@ jobs:
       - name: Rename APK and compute SHA-256
         if: steps.signing.outputs.configured == 'true'
         run: |
-          # 资产名沿用本仓库既有约定（此前为 TS6_Droid_Han-2.1.5.apk）：
-          # 去掉 tag 的 v 前缀与 -Han 后缀，得到 TS6_Droid_Han-<版本>.apk
+          # 资产名：去掉 tag 的 v 前缀与 -Han-Rangeen 后缀，
+          # 得到 TS6_Droid_Rangeen-<版本>.apk（如 TS6_Droid_Rangeen-2.3.0.apk）
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION%-Han}"
-          NAME="TS6_Droid_Han-${VERSION}.apk"
+          BASE_VERSION="${VERSION%-Han-Rangeen}"
+          NAME="TS6_Droid_Rangeen-${BASE_VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
           sha256sum "$NAME" > "$NAME.sha256"
           echo "ASSET=$NAME" >> "$GITHUB_ENV"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "VERSION=$BASE_VERSION" >> "$GITHUB_ENV"
 
       - name: Pick release notes
         if: steps.signing.outputs.configured == 'true'
@@ -114,14 +114,14 @@ jobs:
         if: steps.signing.outputs.configured == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: TS6 Droid Han v${{ env.VERSION }}
+          name: TS6 Droid Rangeen ${{ github.ref_name }}
           files: |
             ${{ env.ASSET }}
             ${{ env.ASSET }}.sha256
           # body_path 为空时 action 会退回 body
           body_path: ${{ steps.notes.outputs.path }}
           body: |
-            TS6 Droid 简中版 ${{ github.ref_name }}
+            TS6 Droid 简中版（Rangeen 分支）${{ github.ref_name }}
 
             - 正式签名安装包：`${{ env.ASSET }}`（可直接覆盖更新）
             - SHA-256 校验值见同名 `.sha256` 文件
