@@ -259,7 +259,7 @@ internal fun SessionDock(
 }
 
 @Composable
-private fun Modifier.holdVoice(enabled: Boolean, onHold: (Boolean) -> Unit): Modifier {
+internal fun Modifier.holdVoice(enabled: Boolean, onHold: (Boolean) -> Unit): Modifier {
     val vibrateOnPress = rememberVoiceHaptics()
     val action by rememberUpdatedState(onHold)
     var pressed by remember { mutableStateOf(false) }

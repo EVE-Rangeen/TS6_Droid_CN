@@ -1,6 +1,7 @@
 package dev.tsdroid.stream
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import dev.tsdroid.bridge.TsClient
 import dev.tslib.ConnectionState
@@ -28,6 +29,8 @@ data class StreamViewerState(
     val stream: LiveStream? = null,
     val streamerName: String? = null,
     val failure: StreamFailure? = null,
+    /** True after the remote video stops producing frames (stream paused / window minimized). */
+    val paused: Boolean = false,
 ) {
     val isOpen: Boolean get() = phase != StreamViewerPhase.IDLE
 }
@@ -55,6 +58,8 @@ object StreamManager {
     private const val JOIN_TIMEOUT_MS = 15_000L
     private const val CONNECT_TIMEOUT_MS = 20_000L
     private const val RECONNECT_TIMEOUT_MS = 8_000L
+    private const val FRAME_WATCH_INTERVAL_MS = 500L
+    private const val FRAME_STALL_MS = 2_500L
 
     private enum class Support { UNKNOWN, SUPPORTED, UNSUPPORTED }
 
@@ -76,19 +81,31 @@ object StreamManager {
     private var pollLoopJob: Job? = null
     private var pollSettleJob: Job? = null
     private var joinTimeoutJob: Job? = null
+    private var frameWatchJob: Job? = null
 
     private var support = Support.UNKNOWN
     private var pollGeneration = 0
     private var pollRequested: Set<Int> = emptySet()
     private val pollSeen = HashSet<Int>()
+    /** Consecutive polls with no answer; one lost reply must not end the viewer. */
+    private val pollMisses = HashMap<Int, Int>()
 
     private var session: ActiveSession? = null
     private var peer: StreamPeer? = null
     private var remoteVideoTrack: VideoTrack? = null
     private var renderer: SurfaceViewRenderer? = null
+    @Volatile private var lastVideoFrameAtMs = 0L
 
     private val _viewerState = MutableStateFlow(StreamViewerState())
     val viewerState: StateFlow<StreamViewerState> = _viewerState.asStateFlow()
+
+    private val _fullscreen = MutableStateFlow(false)
+    val fullscreen: StateFlow<Boolean> = _fullscreen.asStateFlow()
+
+    /** Toggle the immersive landscape stream view. */
+    fun setFullscreen(enabled: Boolean) {
+        _fullscreen.value = enabled && _viewerState.value.isOpen
+    }
 
     /** Called after a successful connect, like WhisperManager.attach. */
     fun attach(client: TsClient, context: Context) {
@@ -97,12 +114,14 @@ object StreamManager {
             stopPeer()
             session = null
             _viewerState.value = StreamViewerState()
+            _fullscreen.value = false
         }
         this.client = client
         appContext = app
         support = Support.UNKNOWN
         Log.d(TAG, "attached to client (connected=${client.isConnected})")
         pollSeen.clear()
+        pollMisses.clear()
         collectionJob?.cancel()
         collectionJob = scope.launch {
             launch { client.serverCommands.collect { onServerCommand(it) } }
@@ -149,10 +168,12 @@ object StreamManager {
         stopPeer()
         session = null
         _viewerState.value = StreamViewerState()
+        _fullscreen.value = false
         client = null
         appContext = null
         support = Support.UNKNOWN
         pollSeen.clear()
+        pollMisses.clear()
     }
 
     // ── Discovery ───────────────────────────────────────────
@@ -180,9 +201,23 @@ object StreamManager {
             if (generation != pollGeneration) return@launch
             val seen = synchronized(pollSeen) { pollSeen.toSet() }
             // The server only answers for clients that actually have a stream,
-            // so requested clients missing from the answers stopped streaming.
-            val gone = pollRequested - seen
-            if (gone.isNotEmpty()) c.pruneStreams(gone)
+            // so a client missing from the answers stopped streaming. Require
+            // two missed polls in a row: one delayed/dropped reply under load
+            // must not tear down a live viewer (the server also pushes
+            // notifystreamstopped when a stream really ends).
+            val requested = pollRequested
+            for (id in seen) pollMisses.remove(id)
+            val gone = HashSet<Int>()
+            for (id in requested - seen) {
+                val misses = (pollMisses[id] ?: 0) + 1
+                pollMisses[id] = misses
+                if (misses >= 2) gone.add(id)
+            }
+            pollMisses.keys.retainAll(requested)
+            if (gone.isNotEmpty()) {
+                pollMisses.keys.removeAll(gone)
+                c.pruneStreams(gone)
+            }
             checkDisplayedStreamStillLive()
         }
     }
@@ -219,6 +254,7 @@ object StreamManager {
                 val clid = command.args["clid"]?.toIntOrNull()
                 val id = command.args["id"]
                 if (clid != null && !id.isNullOrEmpty()) {
+                    pollMisses.remove(clid)
                     synchronized(pollSeen) { if (clid in pollRequested) pollSeen.add(clid) }
                 }
                 updateDisplayedStream()
@@ -278,6 +314,7 @@ object StreamManager {
         val stream = c.streams.value[streamerId] ?: return
         stopPeer()
         session = null
+        _fullscreen.value = false
         _viewerState.value = StreamViewerState(
             phase = StreamViewerPhase.PREVIEW,
             stream = stream,
@@ -314,6 +351,7 @@ object StreamManager {
             stream = live,
             streamerName = active.streamerName,
             failure = null,
+            paused = false,
         )
         c.sendRawCommand(
             "joinstreamrequest",
@@ -355,7 +393,18 @@ object StreamManager {
         val track = remoteVideoTrack
         if (old != null && track != null) runCatching { track.removeSink(old) }
         renderer = view
+        if (view != null) lastVideoFrameAtMs = SystemClock.elapsedRealtime()
         if (view != null && track != null) runCatching { track.addSink(view) }
+    }
+
+    /**
+     * Called from the renderer for every frame it receives. TS6 has no separate
+     * "paused" signal on the P2P stream: pausing a stream or minimizing the
+     * shared window stops frames from arriving, so this clock is what tells the
+     * viewer to show the paused overlay and when playback has resumed.
+     */
+    fun onVideoFrame() {
+        lastVideoFrameAtMs = SystemClock.elapsedRealtime()
     }
 
     /** Unbind only if [view] is still the current renderer (avoids old-view races). */
@@ -388,6 +437,7 @@ object StreamManager {
         _viewerState.value = _viewerState.value.copy(
             phase = StreamViewerPhase.CONNECTING,
             failure = null,
+            paused = false,
         )
         val created = ensurePeer(active)
         if (created == null) {
@@ -413,6 +463,7 @@ object StreamManager {
                     _viewerState.value = _viewerState.value.copy(
                         phase = StreamViewerPhase.CONNECTING,
                         failure = null,
+                        paused = false,
                     )
                     startConnectTimeout(active)
                 }
@@ -485,8 +536,11 @@ object StreamManager {
                     _viewerState.value = _viewerState.value.copy(
                         phase = StreamViewerPhase.CONNECTED,
                         failure = null,
+                        paused = false,
                     )
                 }
+                lastVideoFrameAtMs = SystemClock.elapsedRealtime()
+                startFrameWatch(active)
             }
             PeerConnection.PeerConnectionState.DISCONNECTED -> {
                 if (_viewerState.value.phase == StreamViewerPhase.CONNECTED && !active.reconnecting) {
@@ -527,6 +581,30 @@ object StreamManager {
             delay(CONNECT_TIMEOUT_MS)
             if (session === active && _viewerState.value.phase != StreamViewerPhase.CONNECTED) {
                 stopViewer(StreamFailure.CONNECTION_FAILED)
+            }
+        }
+    }
+
+    /**
+     * Watch for the remote video freezing. TS6 sends no separate pause signal
+     * over the P2P channel: pausing a stream or minimizing a shared window stops
+     * the streamer from producing frames, so the UI shows the paused state once
+     * no frame has arrived for [FRAME_STALL_MS] and clears it automatically as
+     * soon as a frame comes back.
+     */
+    private fun startFrameWatch(active: ActiveSession) {
+        frameWatchJob?.cancel()
+        frameWatchJob = scope.launch {
+            while (isActive) {
+                delay(FRAME_WATCH_INTERVAL_MS)
+                if (session !== active || _viewerState.value.phase != StreamViewerPhase.CONNECTED) break
+                if (peer == null) break
+                val stalled = remoteVideoTrack != null &&
+                    SystemClock.elapsedRealtime() - lastVideoFrameAtMs > FRAME_STALL_MS
+                val current = _viewerState.value
+                if (current.paused != stalled) {
+                    _viewerState.value = current.copy(paused = stalled)
+                }
             }
         }
     }
@@ -581,6 +659,7 @@ object StreamManager {
         }
         stopPeer()
         session = null
+        _fullscreen.value = false
         val current = _viewerState.value
         _viewerState.value = if (failure == null) {
             StreamViewerState()
@@ -588,11 +667,15 @@ object StreamManager {
             current.copy(
                 phase = if (failure == StreamFailure.ENDED) StreamViewerPhase.ENDED else StreamViewerPhase.FAILED,
                 failure = failure,
+                paused = false,
             )
         }
     }
 
     private fun stopPeer() {
+        frameWatchJob?.cancel()
+        frameWatchJob = null
+        lastVideoFrameAtMs = SystemClock.elapsedRealtime()
         setRemoteVideoTrack(null)
         peer?.close()
         peer = null

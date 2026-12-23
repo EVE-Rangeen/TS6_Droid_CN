@@ -305,6 +305,14 @@
     <string name="stream_failure_disconnected">Disconnected from the server</string>
     <string name="stream_failure_ended">The stream has ended</string>
     <string name="stream_name_fallback">Live stream</string>
+    <string name="stream_paused_title">Stream paused</string>
+    <string name="stream_paused_hint">The host paused the stream or minimized the shared window. Playback will resume automatically.</string>
+    <string name="stream_fullscreen">Fullscreen</string>
+    <string name="stream_exit_fullscreen">Exit fullscreen</string>
+    <string name="stream_whisper_no_targets">Set whisper targets on the main screen first</string>
+    <string name="stream_mode_toggle">Switch between push-to-talk and open microphone</string>
+    <string name="stream_mode_ptt">PTT</string>
+    <string name="stream_mode_open">Open mic</string>
     <string name="away_status_title">Status</string>
     <string name="away_status_hint">Others see your status. Do not disturb also closes your microphone until you go back online.</string>
     <string name="away_status_online">Online</string>

@@ -306,6 +306,14 @@
     <string name="stream_failure_disconnected">与服务器的连接已断开</string>
     <string name="stream_failure_ended">直播已结束</string>
     <string name="stream_name_fallback">直播</string>
+    <string name="stream_paused_title">直播已暂停</string>
+    <string name="stream_paused_hint">主播暂停了直播或最小化了共享窗口，恢复后将自动继续播放。</string>
+    <string name="stream_fullscreen">全屏</string>
+    <string name="stream_exit_fullscreen">退出全屏</string>
+    <string name="stream_whisper_no_targets">请先在主界面设置密聊对象</string>
+    <string name="stream_mode_toggle">切换按键说话/自由发言</string>
+    <string name="stream_mode_ptt">按键</string>
+    <string name="stream_mode_open">开麦</string>
     <string name="away_status_title">状态</string>
     <string name="away_status_hint">状态对其他成员可见；勿扰会同时关闭麦克风，直到切回在线。</string>
     <string name="away_status_online">在线</string>

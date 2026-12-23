@@ -1,27 +1,39 @@
 package dev.tsdroid.ui.component
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -32,19 +44,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tsdroid.han.R
 import dev.tsdroid.stream.LiveStream
@@ -52,8 +73,25 @@ import dev.tsdroid.stream.StreamFailure
 import dev.tsdroid.stream.StreamManager
 import dev.tsdroid.stream.StreamViewerPhase
 import dev.tsdroid.stream.StreamViewerState
+import dev.tsdroid.ui.icon.AppIcons
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoFrame
+
+/**
+ * Microphone controls docked at the bottom of the stream viewer.
+ *
+ * They mirror the main screen's dock: push-to-talk / mute depending on the
+ * voice mode, hold-to-whisper using the targets chosen before entering the
+ * viewer (no target editor while watching), and a compact mode switch.
+ */
+data class StreamTalkState(
+    val ptt: Boolean = false,
+    val micMuted: Boolean = true,
+    val dnd: Boolean = false,
+    val whisperCount: Int = 0,
+    val whispering: Boolean = false,
+)
 
 /**
  * Full-screen stream viewer opened by the green live button next to a member.
@@ -62,16 +100,68 @@ import org.webrtc.SurfaceViewRenderer
  * user presses "Enter". After that the state follows the join handshake and
  * the WebRTC connection, and once connected the remote video fills the screen
  * (with the stream's audio playing through WebRTC).
+ *
+ * The viewer can go immersive landscape fullscreen; the top bar offers the
+ * toggle and system back leaves fullscreen first, then closes the viewer.
  */
 @Composable
-fun StreamViewerOverlay() {
+fun StreamViewerOverlay(
+    talk: StreamTalkState = StreamTalkState(),
+    onTalk: (Boolean) -> Unit = {},
+    onMicToggle: () -> Unit = {},
+    onToggleMicMode: () -> Unit = {},
+    onWhisper: (Boolean) -> Unit = {},
+    onWhisperUnavailable: () -> Unit = {},
+) {
     val state by StreamManager.viewerState.collectAsStateWithLifecycle()
+    val fullscreen by StreamManager.fullscreen.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    // Keep this effect mounted even when the viewer is closed (the composable
+    // remains in ServerScreen's tree), so closing the stream can restore the
+    // activity orientation and system bars from whichever activity is current.
+    LaunchedEffect(state.isOpen, fullscreen) {
+        val act = activity ?: return@LaunchedEffect
+        val window = act.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (state.isOpen) {
+            act.requestedOrientation = if (fullscreen) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            if (fullscreen) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     if (!state.isOpen) return
-    BackHandler { StreamManager.close() }
+
+    BackHandler {
+        if (fullscreen) StreamManager.setFullscreen(false) else StreamManager.close()
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0F14)) {
         Box(Modifier.fillMaxSize()) {
             when (state.phase) {
-                StreamViewerPhase.CONNECTED -> ConnectedView(state)
+                StreamViewerPhase.CONNECTED -> ConnectedView(
+                    state = state,
+                    fullscreen = fullscreen,
+                    talk = talk,
+                    onTalk = onTalk,
+                    onMicToggle = onMicToggle,
+                    onToggleMicMode = onToggleMicMode,
+                    onWhisper = onWhisper,
+                    onWhisperUnavailable = onWhisperUnavailable,
+                )
                 StreamViewerPhase.CONNECTING -> BusyView(
                     state = state,
                     message = stringResource(R.string.stream_connecting),
@@ -92,6 +182,12 @@ fun StreamViewerOverlay() {
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -219,9 +315,21 @@ private fun BusyView(state: StreamViewerState, message: String, showVideo: Boole
 }
 
 @Composable
-private fun ConnectedView(state: StreamViewerState) {
+private fun ConnectedView(
+    state: StreamViewerState,
+    fullscreen: Boolean,
+    talk: StreamTalkState,
+    onTalk: (Boolean) -> Unit,
+    onMicToggle: () -> Unit,
+    onToggleMicMode: () -> Unit,
+    onWhisper: (Boolean) -> Unit,
+    onWhisperUnavailable: () -> Unit,
+) {
     Box(Modifier.fillMaxSize()) {
         StreamVideoSurface(Modifier.fillMaxSize())
+        if (state.paused) {
+            PausedOverlay(Modifier.fillMaxSize())
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -248,9 +356,247 @@ private fun ConnectedView(state: StreamViewerState) {
                     )
                 }
             }
+            IconButton(onClick = { StreamManager.setFullscreen(!fullscreen) }) {
+                Icon(
+                    imageVector = if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                    contentDescription = stringResource(
+                        if (fullscreen) R.string.stream_exit_fullscreen else R.string.stream_fullscreen,
+                    ),
+                    tint = Color.White,
+                )
+            }
             TextButton(onClick = { StreamManager.close() }) {
                 Text(stringResource(R.string.stream_exit), color = Color.White)
             }
+        }
+        StreamTalkBar(
+            talk = talk,
+            onTalk = onTalk,
+            onMicToggle = onMicToggle,
+            onToggleMicMode = onToggleMicMode,
+            onWhisper = onWhisper,
+            onWhisperUnavailable = onWhisperUnavailable,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+/**
+ * Cover shown while the remote video has stalled.
+ *
+ * Pausing a stream and minimizing the shared window both stop the streamer's
+ * capture without a dedicated P2P signalling message, so the viewer detects
+ * the frame stall and overlays this card; it disappears on the next frame.
+ */
+@Composable
+private fun PausedOverlay(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.56f))
+            .systemBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xE60B0F14))
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier.size(64.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Pause, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.stream_paused_title),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.stream_paused_hint),
+                color = Color.White.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreamTalkBar(
+    talk: StreamTalkState,
+    onTalk: (Boolean) -> Unit,
+    onMicToggle: () -> Unit,
+    onToggleMicMode: () -> Unit,
+    onWhisper: (Boolean) -> Unit,
+    onWhisperUnavailable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var held by remember { mutableStateOf<Int?>(null) }
+    val heldState = rememberUpdatedState(held)
+    val latestTalk = rememberUpdatedState(onTalk)
+    val latestWhisper = rememberUpdatedState(onWhisper)
+    DisposableEffect(Unit) {
+        onDispose {
+            when (heldState.value) {
+                0 -> latestTalk.value(false)
+                1 -> latestWhisper.value(false)
+            }
+        }
+    }
+
+    val shape = RoundedCornerShape(18.dp)
+    val disabled = Color.White.copy(alpha = 0.14f)
+    val gold = Color(0xFFFFEED6)
+    val ink = Color(0xFF844308)
+    val liveGreen = Color(0xFF007961)
+    val talkGreen = Color(0xFF2E7D32)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xE60B0F14))
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val live = held == 0
+        val holdToTalk = talk.ptt && (talk.micMuted || live)
+        val talkEnabled = !talk.dnd && (held == null || live)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .height(58.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        talk.dnd -> disabled
+                        live -> liveGreen
+                        holdToTalk -> talkGreen
+                        !talk.micMuted -> liveGreen
+                        else -> Color.White.copy(alpha = 0.18f)
+                    },
+                )
+                .then(
+                    when {
+                        talk.dnd -> Modifier
+                        holdToTalk -> Modifier.holdVoice(talkEnabled) { down ->
+                            held = if (down) 0 else null
+                            onTalk(down)
+                        }
+                        else -> Modifier.clickable(enabled = held == null) { onMicToggle() }
+                    },
+                ),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val tint = if (talk.dnd) Color.White.copy(alpha = 0.5f) else Color.White
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (talk.dnd) AppIcons.MicOff else if (!talk.micMuted) AppIcons.MicOff else AppIcons.MicOn,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(
+                        when {
+                            talk.dnd -> R.string.away_status_dnd
+                            live -> R.string.on_air
+                            holdToTalk -> R.string.hold_channel
+                            talk.micMuted -> R.string.unmute_mic
+                            else -> R.string.mute
+                        },
+                    ),
+                    color = tint,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        val whisperEnabled = talk.whisperCount > 0
+        val blocked = talk.dnd && whisperEnabled
+        val whispering = held == 1 || (talk.whispering && held != 0)
+        Column(
+            modifier = Modifier
+                .width(92.dp)
+                .height(58.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        !whisperEnabled || blocked -> disabled
+                        whispering -> ink
+                        else -> gold
+                    },
+                )
+                .then(
+                    when {
+                        !whisperEnabled -> Modifier.clickable(enabled = held == null, onClick = onWhisperUnavailable)
+                        blocked -> Modifier
+                        else -> Modifier.holdVoice(held == null || held == 1) { down ->
+                            held = if (down) 1 else null
+                            onWhisper(down)
+                        }
+                    },
+                ),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val tint = when {
+                !whisperEnabled || blocked -> Color.White.copy(alpha = 0.5f)
+                whispering -> gold
+                else -> ink
+            }
+            Icon(
+                imageVector = AppIcons.Whisper,
+                contentDescription = stringResource(R.string.whisper_hold_mic),
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.whisper_key) +
+                    if (whisperEnabled) " ${talk.whisperCount}" else "",
+                color = tint,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .width(56.dp)
+                .height(58.dp)
+                .clip(shape)
+                .background(Color.White.copy(alpha = 0.14f))
+                .clickable(enabled = held == null, onClick = onToggleMicMode),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Default.SwapHoriz,
+                contentDescription = stringResource(R.string.stream_mode_toggle),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(if (talk.ptt) R.string.stream_mode_ptt else R.string.stream_mode_open),
+                color = Color.White.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -314,7 +660,7 @@ private fun StreamVideoSurface(modifier: Modifier = Modifier) {
                 Modifier.fillMaxSize()
             },
             factory = { ctx ->
-                SurfaceViewRenderer(ctx).apply {
+                TrackingSurfaceViewRenderer(ctx).apply {
                     val egl = StreamManager.eglContext()
                     if (egl != null) {
                         init(egl, object : RendererCommon.RendererEvents {
@@ -342,6 +688,18 @@ private fun StreamVideoSurface(modifier: Modifier = Modifier) {
                 runCatching { view.release() }
             },
         )
+    }
+}
+
+/**
+ * The renderer is the only video sink of the remote track. Counting frames in
+ * its onFrame override lets the manager detect a stalled/paused stream without
+ * adding a second VideoSink (which made libwebrtc abort in its video thread).
+ */
+private class TrackingSurfaceViewRenderer(context: Context) : SurfaceViewRenderer(context) {
+    override fun onFrame(frame: VideoFrame?) {
+        StreamManager.onVideoFrame()
+        super.onFrame(frame)
     }
 }
 

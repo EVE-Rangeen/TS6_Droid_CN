@@ -306,6 +306,14 @@
     <string name="stream_failure_disconnected">Déconnecté du serveur</string>
     <string name="stream_failure_ended">Le flux est terminé</string>
     <string name="stream_name_fallback">Flux en direct</string>
+    <string name="stream_paused_title">Flux en pause</string>
+    <string name="stream_paused_hint">L’hôte a mis le flux en pause ou réduit la fenêtre partagée. La lecture reprendra automatiquement.</string>
+    <string name="stream_fullscreen">Plein écran</string>
+    <string name="stream_exit_fullscreen">Quitter le plein écran</string>
+    <string name="stream_whisper_no_targets">Choisissez d’abord une cible de chuchotement dans l’écran principal</string>
+    <string name="stream_mode_toggle">Basculer entre appuyer pour parler et micro ouvert</string>
+    <string name="stream_mode_ptt">Appuyer</string>
+    <string name="stream_mode_open">Micro</string>
     <string name="away_status_title">Statut</string>
     <string name="away_status_hint">Votre statut est visible des autres membres. « Ne pas déranger » coupe aussi le microphone jusqu’au retour en ligne.</string>
     <string name="away_status_online">En ligne</string>

@@ -88,6 +88,7 @@ import dev.tsdroid.ui.component.SessionDock
 import dev.tsdroid.ui.component.TAB_SWITCH_MS
 import dev.tsdroid.ui.component.SessionHeader
 import dev.tsdroid.ui.component.ShareTarget
+import dev.tsdroid.ui.component.StreamTalkState
 import dev.tsdroid.ui.component.StreamViewerOverlay
 import dev.tsdroid.ui.component.UserPanelSheet
 import dev.tsdroid.ui.component.WhisperListSheet
@@ -701,8 +702,33 @@ fun ServerScreen(
         )
     }
 
-    // TeamSpeak 6 stream viewer (preview -> Enter -> WebRTC receive)
-    StreamViewerOverlay()
+    // TeamSpeak 6 stream viewer (preview -> Enter -> WebRTC receive). While
+    // connected its bottom bar offers the same hold-to-talk / hold-to-whisper
+    // controls as the main dock without leaving the video.
+    StreamViewerOverlay(
+        talk = StreamTalkState(
+            ptt = isPttMode,
+            micMuted = micMuted,
+            dnd = awayStatus == AwayStatus.DND,
+            whisperCount = whisperTargets.size,
+            whispering = WhisperManager.isRouted,
+        ),
+        onTalk = viewModel::setPushToTalk,
+        onMicToggle = viewModel::toggleMicrophone,
+        onToggleMicMode = viewModel::toggleVoiceMode,
+        onWhisper = { pressed ->
+            if (pressed) {
+                if (!viewModel.beginWhisperHold() && whisperTargets.isEmpty) {
+                    Toast.makeText(context, R.string.stream_whisper_no_targets, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                viewModel.endWhisperHold()
+            }
+        },
+        onWhisperUnavailable = {
+            Toast.makeText(context, R.string.stream_whisper_no_targets, Toast.LENGTH_SHORT).show()
+        },
+    )
 
     // Image preview overlay (bitmap is pre-decoded off the main thread)
     if (previewImageBitmap != null) {
