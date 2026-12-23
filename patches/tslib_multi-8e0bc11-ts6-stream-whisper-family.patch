@@ -1,0 +1,402 @@
+diff --git a/crates/tslib-core/src/client.rs b/crates/tslib-core/src/client.rs
+index 80895a7..7475a12 100644
+--- a/crates/tslib-core/src/client.rs
++++ b/crates/tslib-core/src/client.rs
+@@ -131,6 +131,9 @@ pub struct Client {
+     /// packet names the group and the server resolves its members, so clients
+     /// that join the group later are covered without re-sending the target set.
+     whisper_groups: Vec<u64>,
++    /// Group whisper: all clients in the complete channel family of our current
++    /// channel (desktop whisper list: Group / All Clients / Full Family).
++    whisper_all_clients_family: bool,
+     /// Low-latency audio sink: when set, every received voice frame is
+     /// delivered synchronously on the pump thread (sender id, sender packet
+     /// sequence, payload, whisper flag) instead of being emitted
+@@ -169,6 +172,7 @@ impl Client {
+             whisper_clients: Vec::new(),
+             whisper_channels: Vec::new(),
+             whisper_groups: Vec::new(),
++            whisper_all_clients_family: false,
+             audio_sink: None,
+         };
+ 
+@@ -598,6 +602,11 @@ impl Client {
+                 log::info!("StreamItem::MessageEvent: cmd={:?}", msg.get_command_name());
+                 self.process_message_event(msg).into_iter().collect()
+             }
++            StreamItem::UnknownCommand { name, args } => {
++                let event = Event::RawCommand { name, args };
++                let _ = self.event_tx.send(event.clone());
++                vec![event]
++            }
+             StreamItem::FileDownload(handle, mut result) => {
+                 let (channel_id, path) = self
+                     .pending_downloads
+@@ -1442,12 +1451,14 @@ impl Client {
+         let whisper_clients = self.resolve_whisper_clients();
+         let whisper_active = !self.whisper_clients.is_empty()
+             || !self.whisper_channels.is_empty()
+-            || !self.whisper_groups.is_empty();
++            || !self.whisper_groups.is_empty()
++            || self.whisper_all_clients_family;
+         let routes = plan_audio_routes(
+             whisper_active,
+             &whisper_clients,
+             &self.whisper_channels,
+             &self.whisper_groups,
++            self.whisper_all_clients_family,
+         );
+ 
+         let con = self
+@@ -1485,6 +1496,14 @@ impl Client {
+                     target_id: group_id,
+                     data,
+                 },
++                AudioRoute::AllClientsFamily => AudioData::C2SWhisperNew {
++                    id: sequence,
++                    codec: codec_type,
++                    whisper_type: GROUP_WHISPER_TYPE_ALL_CLIENTS,
++                    target: GROUP_WHISPER_TARGET_COMPLETE_FAMILY,
++                    target_id: 0,
++                    data,
++                },
+             };
+             let packet = OutAudio::new(&audio_data);
+             con.send_audio(packet)
+@@ -1507,24 +1526,56 @@ impl Client {
+         clients: Vec<u16>,
+         channels: Vec<u64>,
+         groups: Vec<u64>,
++        all_clients_family: bool,
+     ) -> Result<()> {
+         self.whisper_clients = clients;
+         self.whisper_channels = channels;
+         self.whisper_groups = groups;
++        self.whisper_all_clients_family = all_clients_family;
+         if self.whisper_clients.is_empty()
+             && self.whisper_channels.is_empty()
+             && self.whisper_groups.is_empty()
++            && !self.whisper_all_clients_family
+         {
+             debug!("Whisper mode off, back to channel talk");
+         } else {
+             debug!(
+-                "Whisper mode on: clients={:?}, channels={:?}, groups={:?}",
+-                self.whisper_clients, self.whisper_channels, self.whisper_groups
++                "Whisper mode on: clients={:?}, channels={:?}, groups={:?}, all_clients_family={}",
++                self.whisper_clients,
++                self.whisper_channels,
++                self.whisper_groups,
++                self.whisper_all_clients_family
+             );
+         }
+         Ok(())
+     }
+ 
++    /// Send an arbitrary server command with text arguments.
++    ///
++    /// TeamSpeak 6 server messages (`requeststreaminfo`,
++    /// `joinstreamrequest`, `streamsignaling`, ...) are ordinary TS commands
++    /// outside the typed TS3 message set; this lets the app use them without
++    /// teaching the whole protocol layer every new command. Values are escaped
++    /// the same way as any other outgoing command argument.
++    pub fn send_raw_command(&mut self, name: &str, args: &[(String, String)]) -> Result<()> {
++        let con = self
++            .connection
++            .as_mut()
++            .ok_or(ConnectionError::NotConnected)?;
++        let mut cmd = OutCommand::new(
++            Direction::C2S,
++            Flags::empty(),
++            PacketType::Command,
++            name,
++        );
++        for (key, value) in args {
++            cmd.write_arg(key, value);
++        }
++        cmd.send(con).map_err(|e| Error::Internal(e.to_string()))?;
++        debug!("Sent raw command {} ({} args)", name, args.len());
++        Ok(())
++    }
++
+     /// Client ids that must receive the current whisper, sorted and deduplicated.
+     ///
+     /// Explicit client targets are kept as configured: the server drops packets
+@@ -1919,10 +1970,19 @@ fn audio_codec_to_codec_type(codec: AudioCodec) -> CodecType {
+ /// members should hear the packet (ts3protocol.md section 1.8.2.1).
+ const GROUP_WHISPER_TYPE_SERVER_GROUP: u8 = 0;
+ 
++/// `GroupWhisperType::AllClients`: everybody on the server, filtered only by
++/// the channel target (desktop whisper list: Group / All Clients).
++const GROUP_WHISPER_TYPE_ALL_CLIENTS: u8 = 3;
++
+ /// `GroupWhisperTarget::AllChannels`: the group is targeted wherever its members
+ /// are, with no channel restriction.
+ const GROUP_WHISPER_TARGET_ALL_CHANNELS: u8 = 0;
+ 
++/// `GroupWhisperTarget::CompleteChannelFamily`: the target channel is the root
++/// of the current channel's family, including every ancestor's whole subtree
++/// (desktop whisper list: Target Channel / Full Family).
++const GROUP_WHISPER_TARGET_COMPLETE_FAMILY: u8 = 5;
++
+ /// How one captured audio frame reaches its listeners.
+ ///
+ /// A whisper set can mix explicit targets with server groups, and the two use
+@@ -1937,6 +1997,9 @@ enum AudioRoute {
+     TargetList { clients: Vec<u16>, channels: Vec<u64> },
+     /// Whisper to every member of a server group (`C2SWhisperNew`).
+     ServerGroup(u64),
++    /// Whisper to all clients in the complete channel family of our current
++    /// channel (`C2SWhisperNew`, `AllClients` + `CompleteChannelFamily`).
++    AllClientsFamily,
+ }
+ 
+ /// The packets one audio frame has to be sent as.
+@@ -1951,6 +2014,7 @@ fn plan_audio_routes(
+     clients: &[u16],
+     channels: &[u64],
+     groups: &[u64],
++    all_clients_family: bool,
+ ) -> Vec<AudioRoute> {
+     if !whisper_active {
+         return vec![AudioRoute::Channel];
+@@ -1964,6 +2028,9 @@ fn plan_audio_routes(
+         });
+     }
+     routes.extend(groups.iter().copied().map(AudioRoute::ServerGroup));
++    if all_clients_family {
++        routes.push(AudioRoute::AllClientsFamily);
++    }
+ 
+     if routes.is_empty() {
+         routes.push(AudioRoute::TargetList {
+@@ -2162,16 +2229,17 @@ fn normalize_away_message(away: bool, message: Option<&str>) -> Option<String> {
+ mod whisper_routing_tests {
+     use super::{
+         plan_audio_routes, AudioRoute, GROUP_WHISPER_TARGET_ALL_CHANNELS,
++        GROUP_WHISPER_TARGET_COMPLETE_FAMILY, GROUP_WHISPER_TYPE_ALL_CLIENTS,
+         GROUP_WHISPER_TYPE_SERVER_GROUP,
+     };
+     use tsproto_packets::packets::{AudioData, Flags, OutAudio, PacketType};
+ 
+     #[test]
+     fn channel_talk_is_a_single_channel_frame() {
+-        assert_eq!(plan_audio_routes(false, &[], &[], &[]), vec![AudioRoute::Channel]);
++        assert_eq!(plan_audio_routes(false, &[], &[], &[], false), vec![AudioRoute::Channel]);
+         // A stale client list must not whisper once whispering is off.
+         assert_eq!(
+-            plan_audio_routes(false, &[3], &[7], &[6]),
++            plan_audio_routes(false, &[3], &[7], &[6], false),
+             vec![AudioRoute::Channel]
+         );
+     }
+@@ -2179,7 +2247,7 @@ mod whisper_routing_tests {
+     #[test]
+     fn explicit_targets_share_one_list_packet() {
+         assert_eq!(
+-            plan_audio_routes(true, &[3, 7], &[42], &[]),
++            plan_audio_routes(true, &[3, 7], &[42], &[], false),
+             vec![AudioRoute::TargetList {
+                 clients: vec![3, 7],
+                 channels: vec![42],
+@@ -2190,7 +2258,7 @@ mod whisper_routing_tests {
+     #[test]
+     fn each_server_group_gets_its_own_packet() {
+         assert_eq!(
+-            plan_audio_routes(true, &[], &[], &[6, 8]),
++            plan_audio_routes(true, &[], &[], &[6, 8], false),
+             vec![AudioRoute::ServerGroup(6), AudioRoute::ServerGroup(8)]
+         );
+     }
+@@ -2198,7 +2266,7 @@ mod whisper_routing_tests {
+     #[test]
+     fn groups_and_explicit_targets_are_sent_side_by_side() {
+         assert_eq!(
+-            plan_audio_routes(true, &[3], &[], &[6]),
++            plan_audio_routes(true, &[3], &[], &[6], false),
+             vec![
+                 AudioRoute::TargetList { clients: vec![3], channels: vec![] },
+                 AudioRoute::ServerGroup(6),
+@@ -2212,7 +2280,7 @@ mod whisper_routing_tests {
+         // is the point - an empty target list would mean "no whisper routing" and
+         // broadcast the microphone to the whole channel.
+         assert_eq!(
+-            plan_audio_routes(true, &[], &[], &[]),
++            plan_audio_routes(true, &[], &[], &[], false),
+             vec![AudioRoute::TargetList {
+                 clients: vec![0],
+                 channels: vec![],
+@@ -2248,6 +2316,42 @@ mod whisper_routing_tests {
+         assert_eq!(&content[5..13], &6u64.to_be_bytes(), "U = server group id");
+         assert_eq!(&content[13..], &[9, 9], "audio payload is passed through");
+     }
++
++    #[test]
++    fn all_clients_full_family_is_one_group_whisper_packet() {
++        assert_eq!(
++            plan_audio_routes(true, &[], &[], &[], true),
++            vec![AudioRoute::AllClientsFamily]
++        );
++        // Mixed with other targets each kind keeps its own packet.
++        assert_eq!(
++            plan_audio_routes(true, &[], &[], &[6], true),
++            vec![AudioRoute::ServerGroup(6), AudioRoute::AllClientsFamily]
++        );
++    }
++
++    /// Group / All Clients / Full Family: TY=3, TA=5, U=0, Newprotocol flag set.
++    #[test]
++    fn all_clients_full_family_packet_matches_the_documented_layout() {
++        let data = AudioData::C2SWhisperNew {
++            id: 7,
++            codec: tsproto_packets::packets::CodecType::OpusVoice,
++            whisper_type: GROUP_WHISPER_TYPE_ALL_CLIENTS,
++            target: GROUP_WHISPER_TARGET_COMPLETE_FAMILY,
++            target_id: 0,
++            data: &[1, 2, 3],
++        };
++        let packet = OutAudio::new(&data);
++
++        assert_eq!(packet.header().packet_type(), PacketType::VoiceWhisper);
++        assert!(packet.header().flags().contains(Flags::NEWPROTOCOL));
++        let content = packet.content();
++        assert_eq!(content[2], 4, "codec id 4 = Opus Voice on the wire");
++        assert_eq!(content[3], 3, "TY = AllClients");
++        assert_eq!(content[4], 5, "TA = CompleteChannelFamily");
++        assert_eq!(&content[5..13], &0u64.to_be_bytes(), "U is ignored / zero");
++        assert_eq!(&content[13..], &[1, 2, 3]);
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/tslib-core/src/events.rs b/crates/tslib-core/src/events.rs
+index 0a62892..0a7add1 100644
+--- a/crates/tslib-core/src/events.rs
++++ b/crates/tslib-core/src/events.rs
+@@ -151,6 +151,16 @@ pub enum Event {
+         channel_id: u64,
+         permission_hints: u64,
+     },
++
++    /// A server command the typed TS3 message set does not know.
++    ///
++    /// TeamSpeak 6 servers use ordinary commands for stream discovery and
++    /// signalling (`notifystreaminfo`, `notifystreamsignaling`, ...). The
++    /// command name and its unescaped arguments are passed through as-is.
++    RawCommand {
++        name: String,
++        args: Vec<(String, String)>,
++    },
+ }
+ 
+ /// Message target type
+diff --git a/crates/tslib-jni/src/client.rs b/crates/tslib-jni/src/client.rs
+index 7288b5e..4c1d055 100644
+--- a/crates/tslib-jni/src/client.rs
++++ b/crates/tslib-jni/src/client.rs
+@@ -1,4 +1,4 @@
+-use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JObject, JString, JValue};
++use jni::objects::{JByteArray, JClass, JIntArray, JLongArray, JObject, JObjectArray, JString, JValue};
+ use jni::sys::{jboolean, jint, jlong, jdoubleArray, jobject, jobjectArray};
+ use jni::JNIEnv;
+ 
+@@ -878,8 +878,9 @@ fn read_long_array(env: &mut JNIEnv, array: &JLongArray, what: &str) -> Option<V
+     Some(buf.into_iter().map(|v| v as u64).collect())
+ }
+ 
+-/// `Client.setWhisperTargets(clients, channels, groups)` — all arrays may be
+-/// empty (whisper off). Null arrays are treated as empty.
++/// `Client.setWhisperTargets(clients, channels, groups, allClientsFamily)` —
++/// all arrays may be empty and the flag false (whisper off). Null arrays are
++/// treated as empty.
+ #[unsafe(no_mangle)]
+ pub extern "system" fn Java_dev_tslib_Client_nativeSetWhisperTargets(
+     mut env: JNIEnv,
+@@ -888,6 +889,7 @@ pub extern "system" fn Java_dev_tslib_Client_nativeSetWhisperTargets(
+     clients: JIntArray,
+     channels: JLongArray,
+     groups: JLongArray,
++    all_clients_family: jboolean,
+ ) {
+     let handle = ptr_to_handle(ptr);
+ 
+@@ -920,10 +922,60 @@ pub extern "system" fn Java_dev_tslib_Client_nativeSetWhisperTargets(
+         &mut env,
+         handle
+             .client
+-            .set_whisper_targets(client_ids, channel_ids, group_ids),
++            .set_whisper_targets(
++                client_ids,
++                channel_ids,
++                group_ids,
++                all_clients_family != 0,
++            ),
+     );
+ }
+ 
++/// `Client.sendRawCommand(name, keys, values)` — send an arbitrary TS command.
++///
++/// `keys` and `values` are parallel arrays; null arrays send no arguments.
++#[unsafe(no_mangle)]
++pub extern "system" fn Java_dev_tslib_Client_nativeSendRawCommand(
++    mut env: JNIEnv,
++    _class: JClass,
++    ptr: jlong,
++    name: JString,
++    keys: JObjectArray,
++    values: JObjectArray,
++) {
++    let name = match require_string(&mut env, &name) {
++        Ok(s) => s,
++        Err(()) => return,
++    };
++    let mut args: Vec<(String, String)> = Vec::new();
++    if !keys.is_null() && !values.is_null() {
++        let key_len = env.get_array_length(&keys).unwrap_or(0);
++        let value_len = env.get_array_length(&values).unwrap_or(0);
++        let len = key_len.min(value_len);
++        for i in 0..len {
++            let key: JString = match env.get_object_array_element(&keys, i) {
++                Ok(o) => JString::from(o),
++                Err(_) => continue,
++            };
++            let value: JString = match env.get_object_array_element(&values, i) {
++                Ok(o) => JString::from(o),
++                Err(_) => continue,
++            };
++            let key = match require_string(&mut env, &key) {
++                Ok(s) => s,
++                Err(()) => continue,
++            };
++            let value = match require_string(&mut env, &value) {
++                Ok(s) => s,
++                Err(()) => continue,
++            };
++            args.push((key, value));
++        }
++    }
++    let handle = ptr_to_handle(ptr);
++    to_jni_result(&mut env, handle.client.send_raw_command(&name, &args));
++}
++
+ /// `Client.getServerGroups()` — `dev.tslib.ServerGroup[]`, sorted by id.
+ ///
+ /// Empty until the server answers the `servergrouplist` request issued on
+diff --git a/crates/tslib-jni/src/types.rs b/crates/tslib-jni/src/types.rs
+index 64a534d..9ff0604 100644
+--- a/crates/tslib-jni/src/types.rs
++++ b/crates/tslib-jni/src/types.rs
+@@ -413,6 +413,13 @@ pub fn create_java_event<'a>(
+             put_long(env, &map, "permission_hints", *permission_hints as i64);
+             "channel_permissions_updated"
+         }
++        Event::RawCommand { name, args } => {
++            put_string(env, &map, "command", name);
++            for (key, value) in args {
++                put_string(env, &map, key, value);
++            }
++            "raw_command"
++        }
+     };
+ 
+     // Create the Event object

@@ -57,6 +57,8 @@ class WhisperVoiceTargets(
     val clients: IntArray,
     val channels: LongArray,
     val groups: LongArray,
+    /** Group / All Clients / Full Family: everyone in our channel's complete family. */
+    val allClientsFamily: Boolean = false,
 )
 
 class TsClient {
@@ -642,13 +644,33 @@ class TsClient {
         }
     }
 
+    /**
+     * Send an arbitrary TeamSpeak command (TS6 stream messages and similar
+     * commands outside the typed API). Runs on the native thread, so it keeps
+     * its order relative to the other commands sent from here.
+     */
+    fun sendRawCommand(name: String, args: List<Pair<String, String>> = emptyList()) {
+        launchNativeCommand("sendRawCommand($name)") {
+            this.sendRawCommand(
+                name,
+                Array(args.size) { args[it].first },
+                Array(args.size) { args[it].second },
+            )
+        }
+    }
+
     // The native executor serializes changes with PCM sends. Capture stays gated
     // until the main thread receives a successful completion for this exact session.
     internal fun routeVoice(targets: WhisperVoiceTargets, complete: (Boolean) -> Unit) {
         val session = client
         clientCoroutineScope.launch {
             val success = if (session == null || session !== client) false else try {
-                session.setWhisperTargets(targets.clients, targets.channels, targets.groups)
+                session.setWhisperTargets(
+                    targets.clients,
+                    targets.channels,
+                    targets.groups,
+                    targets.allClientsFamily,
+                )
                 true
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

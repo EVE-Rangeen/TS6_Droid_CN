@@ -244,14 +244,32 @@ public class Client implements AutoCloseable {
      * so a member who joins the group later starts receiving without this
      * method being called again.
      *
-     * @param clients  target client ids (empty to clear)
-     * @param channels target channel ids (empty to clear)
-     * @param groups   target server group ids (empty to clear)
+     * @param clients          target client ids (empty to clear)
+     * @param channels         target channel ids (empty to clear)
+     * @param groups           target server group ids (empty to clear)
+     * @param allClientsFamily group whisper to all clients in the complete
+     *                         channel family of our current channel (desktop
+     *                         whisper list: Group / All Clients / Full Family)
      * @throws TsLibException on error
      */
-    public void setWhisperTargets(int[] clients, long[] channels, long[] groups) {
+    public void setWhisperTargets(int[] clients, long[] channels, long[] groups,
+                                  boolean allClientsFamily) {
         checkNotClosed();
-        nativeSetWhisperTargets(nativePtr, clients, channels, groups);
+        nativeSetWhisperTargets(nativePtr, clients, channels, groups, allClientsFamily);
+    }
+
+    /**
+     * Send an arbitrary TeamSpeak command with text arguments.
+     *
+     * <p>Used for TeamSpeak 6 server messages (`requeststreaminfo`,
+     * `joinstreamrequest`, `streamsignaling`, ...) that the typed message API
+     * does not cover. {@code keys} and {@code values} are parallel arrays.
+     *
+     * @throws TsLibException on error
+     */
+    public void sendRawCommand(String name, String[] keys, String[] values) {
+        checkNotClosed();
+        nativeSendRawCommand(nativePtr, name, keys, values);
     }
 
     /**
@@ -477,7 +495,8 @@ public class Client implements AutoCloseable {
     private static native void nativeSendServerMessage(long ptr, String msg);
     private static native void nativeSendChannelMessage(long ptr, String msg);
     private static native void nativeSendPrivateMessage(long ptr, int userId, String msg);
-    private static native void nativeSetWhisperTargets(long ptr, int[] clients, long[] channels, long[] groups);
+    private static native void nativeSetWhisperTargets(long ptr, int[] clients, long[] channels, long[] groups, boolean allClientsFamily);
+    private static native void nativeSendRawCommand(long ptr, String name, String[] keys, String[] values);
     private static native ServerGroup[] nativeGetServerGroups(long ptr);
     private static native ChannelGroup[] nativeGetChannelGroups(long ptr);
     private static native void nativeMoveToChannel(long ptr, long channelId, String password);

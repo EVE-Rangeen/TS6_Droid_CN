@@ -1,0 +1,89 @@
+diff --git a/tsclientlib/src/lib.rs b/tsclientlib/src/lib.rs
+index d41b601..d1fcb4c 100644
+--- a/tsclientlib/src/lib.rs
++++ b/tsclientlib/src/lib.rs
+@@ -210,6 +210,18 @@ pub enum StreamItem {
+ 	/// variant. Other messages handled by tsclientlib, e.g. for filetransfer are also not included
+ 	/// in these events.
+ 	MessageEvent(InMessage),
++	/// A command that the typed message parser does not know.
++	///
++	/// TS6 servers send new server messages as ordinary TS commands
++	/// (`notifystreaminfo`, `notifystreamsignaling`, ...). Each command part
++	/// separated by `|` is reported as its own item with the unescaped
++	/// arguments in wire order.
++	UnknownCommand {
++		/// Wire command name, e.g. `notifystreamsignaling`.
++		name: String,
++		/// Arguments of one command part, in wire order.
++		args: Vec<(String, String)>,
++	},
+ 	/// Received an audio packet.
+ 	///
+ 	/// Audio packets can be handled by the [`AudioHandler`](audio::AudioHandler), which builds a
+@@ -1340,9 +1352,40 @@ impl ConnectedConnection {
+ 		&mut self, book: &mut data::Connection, stream_items: &mut VecDeque<Result<StreamItem>>,
+ 		options: &mut ConnectOptions, cmd: InCommandBuf,
+ 	) -> Option<TemporaryDisconnectReason> {
+-		let msg = match InMessage::new(cmd.data().packet().header(), cmd.data().packet().content())
+-		{
++		let content = cmd.data().packet().content();
++		let msg = match InMessage::new(cmd.data().packet().header(), content) {
+ 			Ok(r) => r,
++			Err(ts_bookkeeping::messages::ParseError::UnknownCommand(name)) => {
++				// Unknown commands are not necessarily garbage: TeamSpeak 6
++				// servers use them for stream discovery and signalling. Surface
++				// every command part instead of dropping it, so higher layers
++				// can handle the messages they know about.
++				let (_, parser) = CommandParser::new(content);
++				let mut parts = vec![Vec::new()];
++				for item in parser {
++					match item {
++						CommandItem::NextCommand => parts.push(Vec::new()),
++						CommandItem::Argument(arg) => {
++							let key = String::from_utf8_lossy(arg.name()).into_owned();
++							let value = arg
++								.value()
++								.get_str()
++								.map(|s| s.into_owned())
++								.unwrap_or_default();
++							if let Some(part) = parts.last_mut() {
++								part.push((key, value));
++							}
++						}
++					}
++				}
++				for args in parts {
++					stream_items.push_back(Ok(StreamItem::UnknownCommand {
++						name: name.clone(),
++						args,
++					}));
++				}
++				return None;
++			}
+ 			Err(error) => {
+ 				warn!(%error, "Failed to parse message");
+ 				return None;
+diff --git a/tsclientlib/src/sync.rs b/tsclientlib/src/sync.rs
+index afad689..a4cc2c3 100644
+--- a/tsclientlib/src/sync.rs
++++ b/tsclientlib/src/sync.rs
+@@ -58,6 +58,8 @@ pub enum SyncStreamItem {
+ 	/// variant. Other messages handled by tsclientlib, e.g. for filetransfer are also not included
+ 	/// in these events.
+ 	MessageEvent(InMessage),
++	/// A command that the typed message parser does not know.
++	UnknownCommand { name: String, args: Vec<(String, String)> },
+ 	/// Received an audio packet.
+ 	///
+ 	/// Audio packets can be handled by the [`AudioHandler`](crate::audio::AudioHandler), which
+@@ -234,6 +236,9 @@ impl Stream for SyncConnection {
+ 							SyncStreamItem::BookEvents(i)
+ 						}
+ 						StreamItem::MessageEvent(i) => SyncStreamItem::MessageEvent(i),
++						StreamItem::UnknownCommand { name, args } => {
++							SyncStreamItem::UnknownCommand { name, args }
++						}
+ 						#[cfg(feature = "audio")]
+ 						StreamItem::Audio(i) => SyncStreamItem::Audio(i),
+ 						StreamItem::IdentityLevelIncreasing(i) => {
