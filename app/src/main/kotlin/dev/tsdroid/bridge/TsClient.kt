@@ -12,6 +12,8 @@ import dev.tslib.Identity
 import dev.tslib.ServerGroup
 import dev.tslib.ServerInfo
 import dev.tslib.User
+import dev.tsdroid.stream.LiveStream
+import dev.tsdroid.stream.ServerCommand
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
@@ -82,6 +85,12 @@ class TsClient {
         private const val AWAY_SEND_DEBOUNCE_MS = 600L
         private const val CLIENT_UPDATE_MIN_INTERVAL_MS = 1_500L
         private const val FLOOD_RETRY_DELAY_MS = 10_000L
+
+        // A raw TS6 stream command just went out, so a "command not found" /
+        // "stream does not exist" answer belongs to the stream feature and must
+        // not surface as a generic chat/status error toast.
+        private const val RAW_COMMAND_ERROR_WINDOW_MS = 4_000L
+        private val STREAM_COMMAND_ERROR_IDS = setOf(256, 5635)
     }
 
     @Volatile
@@ -139,6 +148,22 @@ class TsClient {
 
     private val _commandErrors = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 16)
     val commandErrors: SharedFlow<String> = _commandErrors.asSharedFlow()
+
+    // Live streams advertised by the server, keyed by streamer client id.
+    private val _streams = MutableStateFlow<Map<Int, LiveStream>>(emptyMap())
+    val streams: StateFlow<Map<Int, LiveStream>> = _streams.asStateFlow()
+
+    // Raw TS6 server commands (stream info, join responses, signalling) as
+    // they arrive; consumed by StreamManager.
+    private val _serverCommands = MutableSharedFlow<ServerCommand>(extraBufferCapacity = 256)
+    val serverCommands: SharedFlow<ServerCommand> = _serverCommands.asSharedFlow()
+
+    // Error ids of raw stream commands (discarded from the generic error toast).
+    private val _streamErrors = MutableSharedFlow<Int>(extraBufferCapacity = 16)
+    val streamErrors: SharedFlow<Int> = _streamErrors.asSharedFlow()
+
+    @Volatile
+    private var lastRawCommandAt = 0L
 
     private val downloadCallbacks = ConcurrentHashMap<String, CompletableDeferred<ByteArray>>()
     private val uploadCallbacks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
@@ -438,6 +463,7 @@ class TsClient {
                 Log.d(TAG, "File list received: channel=$channelId path=$path entries=${entries.size}")
                 fileListCallbacks.remove("$channelId:$path")?.complete(entries)
             }
+            "raw_command" -> handleRawCommand(event)
             "command_error" -> {
                 if (event.isChannelFull()) {
                     // The service reports this even in the overlay. Do not open
@@ -447,6 +473,14 @@ class TsClient {
                     return
                 }
                 val message = event.data["message"] as? String ?: return
+                val errorId = (event.data["error_id"] as? Number)?.toInt()
+                if (errorId != null && errorId in STREAM_COMMAND_ERROR_IDS &&
+                    SystemClock.elapsedRealtime() - lastRawCommandAt <= RAW_COMMAND_ERROR_WINDOW_MS
+                ) {
+                    Log.w(TAG, "Stream command error $errorId: $message")
+                    _streamErrors.tryEmit(errorId)
+                    return
+                }
                 Log.w(TAG, "Command error: $message")
                 _commandErrors.tryEmit(message)
                 // The server's flood protection rejects commands for a while
@@ -470,6 +504,52 @@ class TsClient {
         }
     }
 
+    /**
+     * TS6 stream messages arrive as raw commands because the typed TS3 parser
+     * does not know them. Keep the advertised stream list here and forward the
+     * command for the stream viewer state machine.
+     */
+    private fun handleRawCommand(event: Event) {
+        val name = event.data["command"] as? String ?: return
+        val args = HashMap<String, String>()
+        for ((key, value) in event.data) {
+            if (key != "command" && value is String) args[key] = value
+        }
+        when (name) {
+            "notifystreaminfo" -> {
+                LiveStream.fromInfoArgs(args)?.let { stream ->
+                    _streams.update { it + (stream.streamerClientId to stream) }
+                }
+            }
+            "notifystreamstarted" -> {
+                LiveStream.fromStartedArgs(args)?.let { stream ->
+                    _streams.update { it + (stream.streamerClientId to stream) }
+                }
+            }
+            "notifystreamupdated" -> {
+                val clid = args["clid"]?.toIntOrNull()
+                if (clid != null) {
+                    _streams.update { current ->
+                        val previous = current[clid]
+                        val updated = LiveStream.fromStartedArgs(args, previous) ?: return@update current
+                        current + (clid to updated)
+                    }
+                }
+            }
+            "notifystreamstopped" -> {
+                val clid = args["clid"]?.toIntOrNull()
+                val id = args["id"]
+                if (clid != null) {
+                    _streams.update { current ->
+                        val existing = current[clid] ?: return@update current
+                        if (id.isNullOrEmpty() || existing.sessionId == id) current - clid else current
+                    }
+                }
+            }
+        }
+        _serverCommands.tryEmit(ServerCommand(name, args))
+    }
+
     private fun refreshState() {
         val c = client ?: return
         try {
@@ -479,6 +559,13 @@ class TsClient {
             val server = c.serverInfo
             if (!_channels.value.sameSnapshot(channels, Channel::sameChannel)) _channels.value = channels
             if (!_users.value.sameSnapshot(users, User::sameMember)) _users.value = users
+            // A streamer who left the server can no longer be streaming.
+            if (_streams.value.isNotEmpty()) {
+                val online = users.mapTo(HashSet()) { it.id }
+                if (_streams.value.keys.any { it !in online }) {
+                    _streams.update { current -> current.filterKeys { it in online } }
+                }
+            }
             if (server == null || _serverInfo.value?.sameServer(server) != true) _serverInfo.value = server
             val current = _users.value.find { it.id == cachedClientId }?.channelId
             val prompt = passwordGate.promptAfterRefresh(current, SystemClock.elapsedRealtime()) { id ->
@@ -541,6 +628,7 @@ class TsClient {
         _channelsNeedingPassword.value = emptySet()
         passwordGate.movingTo(null, 0L)
         _passwordRequiredFor.value = null
+        _streams.value = emptyMap()
     }
 
     private fun closeClient(c: Client, reason: String) {
@@ -650,12 +738,34 @@ class TsClient {
      * its order relative to the other commands sent from here.
      */
     fun sendRawCommand(name: String, args: List<Pair<String, String>> = emptyList()) {
+        lastRawCommandAt = SystemClock.elapsedRealtime()
         launchNativeCommand("sendRawCommand($name)") {
             this.sendRawCommand(
                 name,
                 Array(args.size) { args[it].first },
                 Array(args.size) { args[it].second },
             )
+        }
+    }
+
+    /**
+     * Ask the server for the current stream info of these clients.
+     *
+     * The server only looks at the first `clid` of a command (the desktop
+     * client sends one command part per client), so each client gets its own
+     * `requeststreaminfo clid=<id>` command.
+     */
+    fun requestStreamInfo(clientIds: Collection<Int>) {
+        for (id in clientIds) {
+            sendRawCommand("requeststreaminfo", listOf("clid" to id.toString()))
+        }
+    }
+
+    /** Drop cached stream entries for clients that reported no stream on a poll. */
+    fun pruneStreams(clientIds: Set<Int>) {
+        if (clientIds.isEmpty()) return
+        _streams.update { current ->
+            if (current.keys.none { it in clientIds }) current else current - clientIds
         }
     }
 

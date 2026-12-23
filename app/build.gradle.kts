@@ -150,10 +150,13 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    implementation(libs.webrtc)
     implementation(libs.mikepenz.markdown.m3)
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)
+    // Real org.json for JVM unit tests (android.jar only has stubs).
+    testImplementation("org.json:json:20240303")
 }
 
 tasks.withType<Test>().configureEach {
