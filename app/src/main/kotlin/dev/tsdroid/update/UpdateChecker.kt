@@ -25,7 +25,7 @@ data class CheckResult(
 
 object UpdateChecker {
     private const val TAG = "UpdateChecker"
-    private const val REPO = "YUAXI/TS6_Droid_CN"
+    private const val REPO = "EVE-Rangeen/TS6_Droid_CN"
     private const val API_URL = "https://api.github.com/repos/$REPO/releases/latest"
 
     suspend fun checkForUpdate(currentVersionName: String): CheckResult = withContext(Dispatchers.IO) {
@@ -47,10 +47,11 @@ object UpdateChecker {
 
             val obj = JSONObject(json)
             val tagName = obj.optString("tag_name", "")
-            val versionName = tagName.removePrefix("v").removeSuffix("-Han")
+            // Display name without the release tag's leading "v", e.g.
+            // "2.3.0-Han-Rangeen"; the suffix is ignored when comparing.
+            val versionName = tagName.removePrefix("v")
             val body = obj.optString("body", "")
 
-            // Compare versions properly — strip -Han suffix first
             if (!isNewerVersion(currentVersionName, versionName)) {
                 return@withContext CheckResult(null, null) // no update, no error
             }
@@ -95,8 +96,9 @@ object UpdateChecker {
 
     // internal so the unit tests can exercise the comparison directly
     internal fun isNewerVersion(current: String, latest: String): Boolean {
-        val currentClean = current.removeSuffix("-Han")
-        val latestClean = latest.removeSuffix("-Han")
+        // Ignore any release suffix: "-Han", "-Han-Rangeen", "-beta", ...
+        val currentClean = current.substringBefore('-')
+        val latestClean = latest.substringBefore('-')
 
         val currentParts = currentClean.split(".").mapNotNull { it.toIntOrNull() }
         val latestParts = latestClean.split(".").mapNotNull { it.toIntOrNull() }

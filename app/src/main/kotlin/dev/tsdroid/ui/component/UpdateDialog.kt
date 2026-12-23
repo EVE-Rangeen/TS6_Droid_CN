@@ -51,6 +51,16 @@ internal fun UpdateDialog(updates: AppUpdates) {
                     }
                 }
             }
+            // Permanently close the dialog for this version: it will not be
+            // offered again, even on later automatic checks.
+            if (!state.downloading) {
+                TextButton(
+                    onClick = updates::ignoreVersion,
+                    modifier = Modifier.align(androidx.compose.ui.Alignment.End),
+                ) {
+                    Text(stringResource(R.string.update_ignore))
+                }
+            }
         },
         dismissButton = {
             TextButton(onClick = updates::dismiss) {

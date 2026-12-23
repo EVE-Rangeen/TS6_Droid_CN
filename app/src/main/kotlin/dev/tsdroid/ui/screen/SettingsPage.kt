@@ -804,6 +804,8 @@ private fun UpdateCheckRow() {
                 state.checking -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 state.downloading -> Text(stringResource(R.string.update_downloading),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                state.ignoredVersion != null -> Text(stringResource(R.string.update_ignored_version),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 result?.update != null -> Text(stringResource(R.string.update_found),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 result?.error != null -> Text(result.error, style = MaterialTheme.typography.bodySmall,

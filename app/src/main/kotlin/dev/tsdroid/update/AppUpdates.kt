@@ -1,7 +1,8 @@
 package dev.tsdroid.update
 
+import android.app.Application
 import android.content.Context
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tsdroid.han.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -10,8 +11,34 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal class UpdateViewModel : ViewModel() {
-    val updates = AppUpdates(viewModelScope)
+/** Persistent "ignore this version" choice for the update dialog. */
+internal interface IgnoredUpdates {
+    fun ignoredVersion(): String?
+    fun ignore(versionName: String)
+}
+
+private object NoIgnoredUpdates : IgnoredUpdates {
+    override fun ignoredVersion(): String? = null
+    override fun ignore(versionName: String) {}
+}
+
+internal class SharedPrefsIgnoredUpdates(context: Context) : IgnoredUpdates {
+    private val prefs = context.applicationContext
+        .getSharedPreferences("update_preferences", Context.MODE_PRIVATE)
+
+    override fun ignoredVersion(): String? = prefs.getString(KEY_IGNORED_VERSION, null)
+
+    override fun ignore(versionName: String) {
+        prefs.edit().putString(KEY_IGNORED_VERSION, versionName).apply()
+    }
+
+    private companion object {
+        const val KEY_IGNORED_VERSION = "ignored_version"
+    }
+}
+
+internal class UpdateViewModel(application: Application) : AndroidViewModel(application) {
+    val updates = AppUpdates(viewModelScope, SharedPrefsIgnoredUpdates(application))
 }
 
 internal data class UpdateState(
@@ -19,6 +46,8 @@ internal data class UpdateState(
     val result: CheckResult? = null,
     val prompt: UpdateInfo? = null,
     val download: InAppUpdater.DownloadProgress = InAppUpdater.DownloadProgress(),
+    /** Newest available version the user chose to ignore for good. */
+    val ignoredVersion: String? = null,
 ) {
     val downloading get() = download.state == InAppUpdater.DownloadState.DOWNLOADING
 }
@@ -26,6 +55,7 @@ internal data class UpdateState(
 /** Activity-scoped so navigation and configuration changes keep the same check and download. */
 internal class AppUpdates(
     private val scope: CoroutineScope,
+    private val ignored: IgnoredUpdates = NoIgnoredUpdates,
     private val request: suspend () -> CheckResult = { UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME) },
 ) {
     private val current = MutableStateFlow(UpdateState())
@@ -44,9 +74,12 @@ internal class AppUpdates(
         current.value = UpdateState(checking = true)
         scope.launch {
             val result = request()
+            val update = result.update
+            val skipped = update != null && update.versionName == ignored.ignoredVersion()
             current.value = UpdateState(
-                result = result.takeIf { manualRequested || it.update != null },
-                prompt = result.update,
+                result = if (skipped) null else result.takeIf { manualRequested || it.update != null },
+                prompt = if (skipped) null else update,
+                ignoredVersion = if (skipped) update?.versionName else null,
             )
             manualRequested = false
         }
@@ -54,6 +87,14 @@ internal class AppUpdates(
 
     fun dismiss() {
         current.update { it.copy(prompt = null) }
+    }
+
+    /** Permanently close the dialog for this version: never prompt for it again. */
+    fun ignoreVersion() {
+        val info = state.value.prompt ?: return
+        if (state.value.downloading) return
+        ignored.ignore(info.versionName)
+        current.update { it.copy(prompt = null, ignoredVersion = info.versionName) }
     }
 
     fun install(context: Context) {

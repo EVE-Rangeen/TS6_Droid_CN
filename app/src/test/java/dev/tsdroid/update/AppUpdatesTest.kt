@@ -12,6 +12,11 @@ class AppUpdatesTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val newer = UpdateInfo("v2.3.0-Han", "2.3.0", "Changes", "https://example.org/app.apk", 64L)
 
+    private class FakeIgnored(var value: String? = null) : IgnoredUpdates {
+        override fun ignoredVersion(): String? = value
+        override fun ignore(versionName: String) { value = versionName }
+    }
+
     @After fun stop() = scope.cancel()
 
     @Test fun aNewVersionPromptsOnceUntilDismissedAndChecksAgainNextOpen() {
@@ -41,6 +46,33 @@ class AppUpdatesTest {
             assertEquals(reply, updates.state.value.result)
             assertNull(updates.state.value.prompt)
         }
+    }
+
+    @Test fun ignoringAVersionSilencesItUntilANewerVersionAppears() {
+        val store = FakeIgnored()
+        val updates = AppUpdates(scope, store) { CheckResult(newer, null) }
+        updates.check()
+        assertEquals(newer, updates.state.value.prompt)
+
+        updates.ignoreVersion()
+        assertNull(updates.state.value.prompt)
+        assertEquals("2.3.0", store.value)
+        assertEquals("2.3.0", updates.state.value.ignoredVersion)
+
+        // Neither the next automatic check nor a manual one re-opens it.
+        updates.check()
+        assertNull(updates.state.value.prompt)
+        assertEquals("2.3.0", updates.state.value.ignoredVersion)
+        updates.check(manual = true)
+        assertNull(updates.state.value.prompt)
+        assertNull(updates.state.value.result)
+        assertEquals("2.3.0", updates.state.value.ignoredVersion)
+
+        // A newer release still prompts.
+        val next = UpdateInfo("v2.4.0-Han-Rangeen", "2.4.0-Han-Rangeen", "More", "https://example.org/b.apk", 99L)
+        val later = AppUpdates(scope, store) { CheckResult(next, null) }
+        later.check()
+        assertEquals(next, later.state.value.prompt)
     }
 
     @Test fun manualCheckSharesAnInFlightAutomaticRequest() {

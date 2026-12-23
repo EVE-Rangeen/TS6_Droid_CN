@@ -136,6 +136,8 @@
     <string name="update_download">Mettre à jour</string>
     <string name="update_downloading">Téléchargement en cours</string>
     <string name="update_later">Plus tard</string>
+    <string name="update_ignore">Ignorer cette version</string>
+    <string name="update_ignored_version">Version ignorée</string>
     <string name="update_hide">Masquer</string>
     <string name="update_no_changelog">Aucun journal de modifications</string>
     <string name="close">Fermer</string>

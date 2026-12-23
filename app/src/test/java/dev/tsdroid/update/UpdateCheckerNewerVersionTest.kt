@@ -37,4 +37,13 @@ class UpdateCheckerNewerVersionTest {
         assertTrue(UpdateChecker.isNewerVersion("2.1.4-beta", "2.1.5"))
         assertFalse(UpdateChecker.isNewerVersion("2.1.4", "2.1.4-rc1"))
     }
+
+    @Test
+    fun `Han and Rangeen release suffixes are ignored when comparing`() {
+        assertTrue(UpdateChecker.isNewerVersion("2.2.2-Han", "2.3.0-Han-Rangeen"))
+        assertTrue(UpdateChecker.isNewerVersion("2.2.2-Han-Rangeen", "2.3.0-Han-Rangeen"))
+        assertFalse(UpdateChecker.isNewerVersion("2.3.0-Han-Rangeen", "2.3.0-Han-Rangeen"))
+        assertFalse(UpdateChecker.isNewerVersion("2.3.0-Han-Rangeen", "2.3.0-Han"))
+        assertTrue(UpdateChecker.isNewerVersion("2.3.0-Han", "2.3.1-Han-Rangeen"))
+    }
 }
