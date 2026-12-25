@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +27,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +41,6 @@ import dev.tsdroid.han.R
 import dev.tsdroid.ui.component.AppBackground
 import dev.tsdroid.ui.component.AppCard
 import dev.tsdroid.ui.component.CompactTopBar
-import dev.tsdroid.ui.component.copyChatText
 import dev.tsdroid.ui.icon.AppIcons
 import java.io.IOException
 import java.net.URL
@@ -52,8 +49,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 
-private const val QQ_GROUP = "1140408674"
-private const val REPO = "YUAXI/TS6_Droid_CN"
+private const val REPO = "EVE-Rangeen/TS6_Droid_CN"
 private const val PROJECT = "https://github.com/$REPO"
 
 @Composable
@@ -87,7 +83,6 @@ fun AboutScreen(onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 AboutBrand()
-                CommunityCard()
                 AppCard(Modifier.fillMaxWidth()) {
                     Column {
                         AboutRow(Icons.Outlined.Code, stringResource(R.string.about_repo_title)) { open(PROJECT) }
@@ -143,44 +138,6 @@ private fun AboutBrand() {
         Text(stringResource(R.string.about_summary), Modifier.padding(vertical = 6.dp),
             textAlign = TextAlign.Center, color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading))
-    }
-}
-
-@Composable
-private fun CommunityCard() {
-    val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    AppCard(Modifier.fillMaxWidth()) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.about_copy_qq)) {
-                copyChatText(context, QQ_GROUP, privateChat = false)
-            }.padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            // Reserve a full line for the group number on narrow screens and at larger font scales.
-            val compact = maxWidth < 298.dp || LocalDensity.current.fontScale > 1.25f
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!compact) {
-                    Box(Modifier.size(44.dp).background(colors.primaryContainer, CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Icon(AppIcons.GroupChat, null, tint = colors.primary)
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.about_qq), style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurfaceVariant)
-                    Text(QQ_GROUP, style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold)
-                }
-                Row(Modifier.background(colors.primary, CircleShape)
-                    .then(if (compact) Modifier.padding(12.dp) else Modifier.padding(horizontal = 14.dp, vertical = 9.dp)),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, null, Modifier.size(if (compact) 20.dp else 16.dp), tint = colors.onPrimary)
-                    if (!compact) Text(stringResource(R.string.common_copy), color = colors.onPrimary,
-                        style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
     }
 }
 

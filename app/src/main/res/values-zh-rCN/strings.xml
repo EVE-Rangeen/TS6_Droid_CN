@@ -216,12 +216,10 @@
     <!-- AboutScreen -->
     <string name="about_software">关于软件</string>
     <string name="about_summary">免费开源的 TeamSpeak 3 / 6 客户端。\n支持频道语音、群聊和私信。</string>
-    <string name="about_qq">QQ 交流群</string>
-    <string name="about_copy_qq">复制群号</string>
     <string name="about_repo_title">GitHub 源码</string>
     <string name="about_issues">反馈问题</string>
     <string name="about_license_title">开源许可</string>
-    <string name="about_credits">原作 Grégory D  ·  汉化与维护 yuaxi</string>
+    <string name="about_credits">原作 Grégory D  ·  汉化与维护 yuaxi  ·  直播与持续改进 EVE-Rangeen</string>
     <string name="about_link_error">无法打开链接</string>
     <string name="about_contributors_link">在 GitHub 查看贡献者</string>
     <string name="about_contributors_title">贡献者</string>

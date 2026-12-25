@@ -216,12 +216,10 @@
     <!-- AboutScreen -->
     <string name="about_software">À propos</string>
     <string name="about_summary">Client TeamSpeak 3 / 6 libre et gratuit pour les appels vocaux, les discussions de groupe et les messages privés.</string>
-    <string name="about_qq">Groupe QQ</string>
-    <string name="about_copy_qq">Copier le numéro du groupe</string>
     <string name="about_repo_title">Code sur GitHub</string>
     <string name="about_issues">Signaler un problème</string>
     <string name="about_license_title">Licence</string>
-    <string name="about_credits">Créé par Grégory D · Traduit et maintenu par yuaxi</string>
+    <string name="about_credits">Créé par Grégory D · Traduit et maintenu par yuaxi · Streaming et améliorations par EVE-Rangeen</string>
     <string name="about_link_error">Impossible d’ouvrir le lien</string>
     <string name="about_contributors_link">Voir les contributeurs sur GitHub</string>
     <string name="about_contributors_title">Contributeurs</string>

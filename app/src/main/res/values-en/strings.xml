@@ -215,12 +215,10 @@
     <!-- AboutScreen -->
     <string name="about_software">About</string>
     <string name="about_summary">A free, open-source TeamSpeak 3 / 6 client for voice chat, group chats and direct messages.</string>
-    <string name="about_qq">QQ group</string>
-    <string name="about_copy_qq">Copy group number</string>
     <string name="about_repo_title">Source on GitHub</string>
     <string name="about_issues">Report an issue</string>
     <string name="about_license_title">License</string>
-    <string name="about_credits">Original by Grégory D · Localized and maintained by yuaxi</string>
+    <string name="about_credits">Original by Grégory D · Localized and maintained by yuaxi · Streaming and further improvements by EVE-Rangeen</string>
     <string name="about_link_error">Could not open the link</string>
     <string name="about_contributors_link">View contributors on GitHub</string>
     <string name="about_contributors_title">Contributors</string>
