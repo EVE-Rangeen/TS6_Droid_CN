@@ -7,8 +7,13 @@ import android.content.pm.ActivityInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +53,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +81,7 @@ import dev.tsdroid.stream.StreamManager
 import dev.tsdroid.stream.StreamViewerPhase
 import dev.tsdroid.stream.StreamViewerState
 import dev.tsdroid.ui.icon.AppIcons
+import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoFrame
@@ -92,6 +100,10 @@ data class StreamTalkState(
     val whisperCount: Int = 0,
     val whispering: Boolean = false,
 )
+
+/** How long the connected-view controls stay visible without interaction. */
+private const val CONTROLS_HIDE_DELAY_MS = 3_000L
+private const val CONTROLS_FADE_MS = 150
 
 /**
  * Full-screen stream viewer opened by the green live button next to a member.
@@ -325,59 +337,131 @@ private fun ConnectedView(
     onWhisper: (Boolean) -> Unit,
     onWhisperUnavailable: () -> Unit,
 ) {
+    var controlsVisible by remember { mutableStateOf(true) }
+    var holdingTalk by remember { mutableStateOf(false) }
+    var interaction by remember { mutableIntStateOf(0) }
+
+    fun keepControlsVisible() {
+        controlsVisible = true
+        interaction++
+    }
+
+    // Player-style controls: fade out after a short idle period, come back on
+    // a screen tap, and stay up while a push-to-talk / whisper key is held.
+    LaunchedEffect(controlsVisible, holdingTalk, interaction) {
+        if (!controlsVisible || holdingTalk) return@LaunchedEffect
+        delay(CONTROLS_HIDE_DELAY_MS)
+        if (!holdingTalk) controlsVisible = false
+    }
+
+    val controlsVisibleState = rememberUpdatedState(controlsVisible)
+    val holdingTalkState = rememberUpdatedState(holdingTalk)
+
     Box(Modifier.fillMaxSize()) {
         StreamVideoSurface(Modifier.fillMaxSize())
         if (state.paused) {
             PausedOverlay(Modifier.fillMaxSize())
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.42f))
-                .systemBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Tap layer above the picture and the pause card, below the buttons:
+        // tapping the video toggles the controls, while any button consumes its
+        // own tap.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        if (controlsVisibleState.value) {
+                            if (!holdingTalkState.value) controlsVisible = false
+                        } else {
+                            controlsVisible = true
+                            interaction++
+                        }
+                    }
+                },
+        )
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(tween(CONTROLS_FADE_MS)),
+            exit = fadeOut(tween(CONTROLS_FADE_MS)),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = state.streamerName ?: stringResource(R.string.stream_name_fallback),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                state.stream?.name?.takeIf { it.isNotBlank() }?.let { name ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .systemBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = name,
-                        color = Color.White.copy(alpha = 0.75f),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = state.streamerName ?: stringResource(R.string.stream_name_fallback),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    state.stream?.name?.takeIf { it.isNotBlank() }?.let { name ->
+                        Text(
+                            text = name,
+                            color = Color.White.copy(alpha = 0.75f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(onClick = {
+                    keepControlsVisible()
+                    StreamManager.setFullscreen(!fullscreen)
+                }) {
+                    Icon(
+                        imageVector = if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = stringResource(
+                            if (fullscreen) R.string.stream_exit_fullscreen else R.string.stream_fullscreen,
+                        ),
+                        tint = Color.White,
+                    )
+                }
+                TextButton(onClick = { StreamManager.close() }) {
+                    Text(stringResource(R.string.stream_exit), color = Color.White)
                 }
             }
-            IconButton(onClick = { StreamManager.setFullscreen(!fullscreen) }) {
-                Icon(
-                    imageVector = if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                    contentDescription = stringResource(
-                        if (fullscreen) R.string.stream_exit_fullscreen else R.string.stream_fullscreen,
-                    ),
-                    tint = Color.White,
-                )
-            }
-            TextButton(onClick = { StreamManager.close() }) {
-                Text(stringResource(R.string.stream_exit), color = Color.White)
-            }
         }
-        StreamTalkBar(
-            talk = talk,
-            onTalk = onTalk,
-            onMicToggle = onMicToggle,
-            onToggleMicMode = onToggleMicMode,
-            onWhisper = onWhisper,
-            onWhisperUnavailable = onWhisperUnavailable,
+        AnimatedVisibility(
+            visible = controlsVisible,
             modifier = Modifier.align(Alignment.BottomCenter),
-        )
+            enter = fadeIn(tween(CONTROLS_FADE_MS)),
+            exit = fadeOut(tween(CONTROLS_FADE_MS)),
+        ) {
+            StreamTalkBar(
+                talk = talk,
+                onTalk = { down ->
+                    keepControlsVisible()
+                    onTalk(down)
+                },
+                onMicToggle = {
+                    keepControlsVisible()
+                    onMicToggle()
+                },
+                onToggleMicMode = {
+                    keepControlsVisible()
+                    onToggleMicMode()
+                },
+                onWhisper = { down ->
+                    keepControlsVisible()
+                    onWhisper(down)
+                },
+                onWhisperUnavailable = {
+                    keepControlsVisible()
+                    onWhisperUnavailable()
+                },
+                onHoldChanged = { holding ->
+                    holdingTalk = holding
+                    if (holding) keepControlsVisible() else interaction++
+                },
+            )
+        }
     }
 }
 
@@ -437,18 +521,22 @@ private fun StreamTalkBar(
     onToggleMicMode: () -> Unit,
     onWhisper: (Boolean) -> Unit,
     onWhisperUnavailable: () -> Unit,
+    onHoldChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var held by remember { mutableStateOf<Int?>(null) }
     val heldState = rememberUpdatedState(held)
     val latestTalk = rememberUpdatedState(onTalk)
     val latestWhisper = rememberUpdatedState(onWhisper)
+    val latestHoldChanged = rememberUpdatedState(onHoldChanged)
     DisposableEffect(Unit) {
         onDispose {
             when (heldState.value) {
                 0 -> latestTalk.value(false)
                 1 -> latestWhisper.value(false)
+                else -> return@onDispose
             }
+            latestHoldChanged.value(false)
         }
     }
 
@@ -490,6 +578,7 @@ private fun StreamTalkBar(
                         talk.dnd -> Modifier
                         holdToTalk -> Modifier.holdVoice(talkEnabled) { down ->
                             held = if (down) 0 else null
+                            onHoldChanged(down)
                             onTalk(down)
                         }
                         else -> Modifier.clickable(enabled = held == null) { onMicToggle() }
@@ -546,6 +635,7 @@ private fun StreamTalkBar(
                         blocked -> Modifier
                         else -> Modifier.holdVoice(held == null || held == 1) { down ->
                             held = if (down) 1 else null
+                            onHoldChanged(down)
                             onWhisper(down)
                         }
                     },
