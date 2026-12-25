@@ -1,27 +1,16 @@
 # TS6 Droid 简中版
 
-一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，切到游戏后也能用悬浮窗控制麦克风。基于 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化并持续改进。
+一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，切到游戏后也能用悬浮窗控制麦克风。基于 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化并持续改进，本项目仓库：[EVE-Rangeen/TS6_Droid_CN](https://github.com/EVE-Rangeen/TS6_Droid_CN)。
 
 **[下载最新 APK](https://github.com/EVE-Rangeen/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志)
 
 ## 交流与反馈
 
-<table>
-<tr>
-<td width="210" align="center"><a href="img/qq-group.jpg"><img src="img/qq-group.jpg" width="185" alt="TeamSpeak 移动端 QQ 群二维码"></a></td>
-<td valign="middle">
+本仓库地址：[https://github.com/EVE-Rangeen/TS6_Droid_CN](https://github.com/EVE-Rangeen/TS6_Droid_CN)
 
-**TeamSpeak 移动端**
-
-QQ群号 **1140408674**
-
-用 QQ 扫码或搜索群号加入，交流使用技巧、反馈问题。在「设置 → 更多 → 关于软件」中点 QQ 交流群卡片即可复制群号。
-
-也可以 [提交 Issue](https://github.com/YUAXI/TS6_Droid_CN/issues/new)。请附上应用版本、手机型号、Android 版本和复现步骤，截图前请遮挡服务器地址和个人信息。
-
-</td>
-</tr>
-</table>
+- 项目源码与更新日志：[EVE-Rangeen/TS6_Droid_CN](https://github.com/EVE-Rangeen/TS6_Droid_CN)
+- 下载最新安装包：[Releases](https://github.com/EVE-Rangeen/TS6_Droid_CN/releases/latest)
+- 反馈问题：[提交 Issue](https://github.com/EVE-Rangeen/TS6_Droid_CN/issues/new)。请附上应用版本、手机型号、Android 版本和复现步骤，截图前请遮挡服务器地址和个人信息。
 
 ## 特性
 
@@ -134,8 +123,8 @@ keytool -genkey -v -keystore release.keystore -alias ts6droid -keyalg RSA -keysi
 
 感谢所有为本项目做出贡献的开发者！
 
-<a href="https://github.com/YUAXI/TS6_Droid_CN/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=YUAXI/TS6_Droid_CN&v=20260729" />
+<a href="https://github.com/EVE-Rangeen/TS6_Droid_CN/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=EVE-Rangeen/TS6_Droid_CN&v=20260729" />
 </a>
 
 ## 更新日志
@@ -160,7 +149,7 @@ keytool -genkey -v -keystore release.keystore -alias ts6droid -keyalg RSA -keysi
 - 添加服务器时点「连接」即可保存，支持服务器别名和分隔符频道。
 - 改进语音增益、密聊和弱网下的通话表现，新增通话诊断。
 - 底部导航、群聊与私信的选中框跟随主题色，优化点按、长按和拖动时的玻璃动效。
-- 主题色增至七种，修复切换语言后需要手动结束应用的问题。「关于软件」可一键复制 QQ 群号。
+- 主题色增至七种，修复切换语言后需要手动结束应用的问题。
 - 自动重连、自动加载图片、收到的网页预览和视频缩略图默认开启，已保存的开关设置保持不变。
 
 ### v2.2.0-Han（2026-12-15）
