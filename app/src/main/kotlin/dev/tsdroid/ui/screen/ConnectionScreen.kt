@@ -199,12 +199,6 @@ fun ConnectionScreen(
         viewModel.resumeExistingConnectionOnce(onConnected)
     }
 
-    LaunchedEffect(autoReconnect) {
-        if (autoReconnect) {
-            viewModel.tryAutoReconnect(onConnected)
-        }
-    }
-
     // A session that is still running lives in the service, which is the only thing that knows when
     // it ends — the server screen is gone by then. Tracking it here keeps the pill above honest.
     LaunchedEffect(Unit) {

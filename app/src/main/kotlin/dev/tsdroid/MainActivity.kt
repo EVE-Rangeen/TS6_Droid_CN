@@ -15,12 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.tsdroid.data.SessionSnapshotStore
 import dev.tsdroid.data.appLanguage
 import dev.tsdroid.data.appLocale
 import dev.tsdroid.han.R
+import dev.tsdroid.service.KeepAliveScheduler
+import dev.tsdroid.service.KeepAliveStats
 import dev.tsdroid.service.TsConnectionService
 import dev.tsdroid.ui.component.CrashReportOverlay
 import dev.tsdroid.ui.component.GlassOverlayHost
@@ -110,12 +111,18 @@ class MainActivity : ComponentActivity() {
         if (service != null) {
             service.setAppInForeground(true)
         } else {
+            // Opening the app is always a fresh start on the server list: do not dial
+            // the last server automatically. Drop any recovery snapshot left behind
+            // by an earlier kill/force-stop so the boot/watchdog path cannot bring
+            // that old session back later either.
             lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { SessionSnapshotStore(applicationContext).exists() }
-                if (saved && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                    TsConnectionService.instance == null
-                ) {
-                    TsConnectionService.requestResume(this@MainActivity)
+                withContext(Dispatchers.IO) {
+                    val store = SessionSnapshotStore(applicationContext)
+                    if (store.exists()) {
+                        store.clear()
+                        KeepAliveScheduler.cancel(applicationContext)
+                        KeepAliveStats(applicationContext).recordCleanShutdown()
+                    }
                 }
             }
         }

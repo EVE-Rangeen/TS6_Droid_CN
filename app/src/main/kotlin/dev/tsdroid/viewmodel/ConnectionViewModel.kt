@@ -21,7 +21,6 @@ import dev.tsdroid.bridge.nicknameWithCollisionSuffix
 import dev.tsdroid.han.R
 import dev.tsdroid.data.BookmarkStore
 import dev.tsdroid.data.ServerBookmark
-import dev.tsdroid.data.SessionSnapshotStore
 import dev.tsdroid.data.localized
 import dev.tsdroid.service.TsConnectionService
 import dev.tslib.Channel
@@ -35,7 +34,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,8 +44,6 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
     companion object {
         private const val TAG = "ConnectionViewModel"
         private const val MIN_NICKNAME_LENGTH = 3
-        /** Survit aux recréations du ViewModel dans le même processus. */
-        private var autoReconnectAttempted = false
 
         /**
          * Whether this process has already decided what to do about the session the service is
@@ -303,27 +299,6 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         // "connected" affordance off in the middle of a connection attempt.
         if (connectJob?.isActive == true && _connectionState.value == ConnectionState.CONNECTING) return
         if (state != _connectionState.value) _connectionState.value = state
-    }
-
-    fun tryAutoReconnect(onConnected: () -> Unit) {
-        if (autoReconnectAttempted) return
-        autoReconnectAttempted = true
-        // Never stack a second connection on top of a live one: if the service is already running a
-        // session, the only sensible move is to jump back into it, and only on a fresh start.
-        if (TsConnectionService.instance?.hasActiveConnection() == true) {
-            resumeExistingConnectionOnce(onConnected)
-            return
-        }
-        viewModelScope.launch {
-            val lastAddr = bookmarkStore.lastBookmarkAddress.first()
-            if (lastAddr.isEmpty()) return@launch
-            val list = bookmarkStore.bookmarks.first()
-            val bookmark = list.find { it.address == lastAddr } ?: return@launch
-            // The interrupted call may be on a different server from the last bookmark.
-            val saved = withContext(Dispatchers.IO) { SessionSnapshotStore(getApplication()).exists() }
-            if (saved || TsConnectionService.instance?.isSessionBusy == true || connectJob?.isActive == true) return@launch
-            connectBookmark(bookmark, onConnected)
-        }
     }
 
     fun setAutoReconnect(enabled: Boolean) {
