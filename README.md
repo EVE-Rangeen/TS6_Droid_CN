@@ -1,6 +1,6 @@
 # TS6 Droid 简中版
 
-一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，切到游戏后也能用悬浮窗控制麦克风。基于 [flamme-demon/TS6_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化并持续改进，本项目仓库：[EVE-Rangeen/TS6_Droid_CN](https://github.com/EVE-Rangeen/TS6_Droid_CN)。
+一款轻量的 Android 端 TeamSpeak 3 / 6 客户端。加入语音频道，和队友群聊、私信或按住密聊，可以观看屏幕共享，切到游戏后也能用悬浮窗控制麦克风。基于上游项目：[YUAXI/TS6\_Droid\_CN](https://github.com/YUAXI/TS6_Droid_CN) 对于 [flamme-demon/TS6\_Droid](https://github.com/flamme-demon/TS6_Droid) 汉化版本开发。
 
 **[下载最新 APK](https://github.com/EVE-Rangeen/TS6_Droid_CN/releases/latest)** · Android 10 及以上 · arm64-v8a · [更新日志](#更新日志)
 
