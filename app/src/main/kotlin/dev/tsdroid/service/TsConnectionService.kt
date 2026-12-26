@@ -1204,6 +1204,10 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
             audioBridge.awaitChannel(waiting = isReconnect, confirmed = !restoredProcess)
             audioBridge.startSession()
             WhisperManager.attach(tsClient, audioBridge, whisperTargetsStore, address)
+            // Sync the server mute state before audio can flow. Forced: the native
+            // connection announces input muted on connect even when our desired
+            // state (e.g. push-to-talk or open mic) is unmuted.
+            audioBridge.syncServerMuteAfterConnect()
             StreamManager.attach(tsClient, applicationContext)
             if (microphoneAllowed()) {
                 audioBridge.startCapture()
@@ -1213,11 +1217,6 @@ class TsConnectionService : LifecycleService(), ViewModelStoreOwner, SavedStateR
                 // and a record that opens into silence looks like a working call to everyone but the
                 // people listening. Capture starts in onReturnedToForeground instead.
                 Log.i(TAG, "Skipping capture: the background session has no microphone access")
-            }
-            // Sync initial mute state with server. Forced: a fresh connection
-            // starts unmuted server-side even when our local state did not change.
-            if (audioBridge.isMuted.value) {
-                tsClient.setInputMuted(true, force = true)
             }
             // Start event loop
             tsClient.startEventLoop()

@@ -109,4 +109,54 @@ class TransmitGateTest {
         gate.complete(gate.switch(), false, true)
         assertTrue(gate.ticket.muted)
     }
+
+    @Test fun pushToTalkNeverAdvertisesServerMute() {
+        // The server drops audio while it believes we are muted, so PTT idle and
+        // press/release must stay local gate state only.
+        assertFalse(gate.serverMuted)
+        gate.mute(false)
+        assertFalse(gate.serverMuted)
+        gate.mute(true)
+        assertFalse(gate.serverMuted)
+        val start = gate.switch()
+        assertFalse(gate.serverMuted)
+        assertTrue(gate.complete(start, true, true))
+        assertFalse(gate.serverMuted)
+        val back = gate.switch()
+        assertFalse(gate.serverMuted)
+        assertTrue(gate.complete(back, false, true))
+        assertFalse(gate.serverMuted)
+    }
+
+    @Test fun persistentMutesAreAdvertisedToServer() {
+        gate.configure(MicMode.OPEN, false)
+        gate.mute(true)
+        assertTrue(gate.serverMuted)
+        gate.mute(false)
+        assertFalse(gate.serverMuted)
+        gate.force(true)
+        assertTrue(gate.serverMuted)
+        gate.force(false)
+        assertFalse(gate.serverMuted)
+        gate.configure(MicMode.PTT, false)
+        gate.configure(MicMode.PTT, true)
+        assertTrue(gate.serverMuted)
+        gate.configure(MicMode.PTT, false)
+        assertFalse(gate.serverMuted)
+    }
+
+    @Test fun openMuteFollowsWhisperRouteOverride() {
+        gate.configure(MicMode.OPEN, false)
+        gate.mute(true)
+        assertTrue(gate.serverMuted)
+        val start = gate.switch()
+        assertTrue(gate.serverMuted)
+        assertTrue(gate.complete(start, true, true))
+        // Whisper opens the microphone for its targets even while the channel is muted.
+        assertFalse(gate.serverMuted)
+        val back = gate.switch()
+        assertTrue(gate.serverMuted)
+        assertTrue(gate.complete(back, false, true))
+        assertTrue(gate.serverMuted)
+    }
 }

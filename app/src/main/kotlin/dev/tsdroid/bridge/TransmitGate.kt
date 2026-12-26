@@ -16,6 +16,26 @@ internal class TransmitGate {
     @Volatile var ticket = Ticket(mode, route, true)
         private set
 
+    /**
+     * Whether the server should be told our microphone is muted
+     * (`clientupdate client_input_muted`).
+     *
+     * This is deliberately narrower than [Ticket.muted]. The server drops audio
+     * packets while it believes we are muted, and the command is rate limited /
+     * can trip the server's flood protection. Push-to-talk idle, route switches
+     * and reconnect waiting are therefore local gate states only: frames are
+     * already withheld locally, and the server stays unmuted so the first
+     * syllable after pressing is not discarded while waiting for an unmute
+     * command. Only a persistent user-facing mute (explicit mute in open/VAD
+     * mode, do-not-disturb, or zero input gain) is advertised to the server.
+     */
+    val serverMuted: Boolean
+        get() = forced || zeroGain || when {
+            route == Route.WHISPER -> whisperMuted
+            mode == MicMode.PTT -> false
+            else -> channelMuted || whisperMuted
+        }
+
     private fun publish() {
         val blocked = when (route) {
             Route.CHANNEL -> channelMuted

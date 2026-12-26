@@ -488,7 +488,16 @@ class AudioBridge(
                 if (previous !== ticket) {
                     // The hardware ring may contain samples from before the switch.
                     // Drain only what is already buffered; never wait for a new frame.
-                    if (previous != null && !ticket.muted) {
+                    // Starting a channel transmission from a muted gate (PTT press
+                    // or unmuting) is the exception: the muted loop has been reading
+                    // and discarding frames all along, so the ring only holds the
+                    // newest samples and draining it would clip the first syllable.
+                    // Route changes (especially whisper) still drain so no stale
+                    // channel audio can cross recipients.
+                    val silentChannelStart = previous != null && previous.muted &&
+                        previous.route == TransmitGate.Route.CHANNEL &&
+                        ticket.route == TransmitGate.Route.CHANNEL
+                    if (previous != null && !ticket.muted && !silentChannelStart) {
                         var remaining = record.bufferSizeInFrames
                         while (remaining > 0) {
                             val drained = record.read(buffer, 0, minOf(remaining, buffer.size), AudioRecord.READ_NON_BLOCKING)
@@ -1052,12 +1061,28 @@ class AudioBridge(
         )
     }
 
-    private fun syncMute() {
+    /** Last server mute state requested; lets transient local gating avoid commands. */
+    @Volatile
+    private var lastServerMuted: Boolean? = null
+
+    private fun syncMute(forceServer: Boolean = false) {
         val muted = transmit.ticket.muted
-        if (_isMuted.value == muted) return
-        _isMuted.value = muted
-        tsClient.setInputMuted(muted)
+        if (_isMuted.value != muted) _isMuted.value = muted
+        // PTT press/release and route switches change the local gate constantly,
+        // but only persistent mutes should reach the server (see serverMuted).
+        val serverMuted = transmit.serverMuted
+        if (forceServer || lastServerMuted != serverMuted) {
+            lastServerMuted = serverMuted
+            tsClient.setInputMuted(serverMuted, force = forceServer)
+        }
     }
+
+    /**
+     * Re-assert the server mute state after a new connection. The native
+     * connection starts out announcing input muted; force replaces it even if
+     * the local desired value did not change since the previous session.
+     */
+    internal fun syncServerMuteAfterConnect() = syncMute(forceServer = true)
 
     internal fun newSession() {
         transmit.newSession()

@@ -884,30 +884,30 @@ class TsClient {
      * Tell the server our microphone mute state (`clientupdate client_input_muted`).
      *
      * Every call is one command on the server's control connection, and the
-     * server's flood protection counts them: push-to-talk fires this on every
-     * press and release, and a user pressing quickly used to alternate the value
-     * faster than the server allows — after which *every* command was rejected
-     * for a while (chat messages included) with `ClientIsFlooding`.
+     * server's flood protection counts them; while the server believes we are
+     * muted it also drops voice packets we send. Push-to-talk therefore never
+     * toggles this: only persistent mutes are sent (see `TransmitGate.serverMuted`).
      *
-     * So this is coalesced and paced exactly like the status command: only real
+     * Muting is coalesced and paced exactly like the status command: only real
      * changes are sent, a burst collapses into the last value, and consecutive
-     * `clientupdate` commands keep a minimum gap.
+     * `clientupdate` commands keep a minimum gap. **Unmuting bypasses the gap**:
+     * delaying it leaves the server discarding the start of speech.
      */
     fun setInputMuted(muted: Boolean, force: Boolean = false) {
-        if (!force && pendingInputMuted == null && lastSentInputMuted == muted) return
+        if (!force && (pendingInputMuted ?: lastSentInputMuted) == muted) return
         Log.i(TAG, "setInputMuted($muted) force=$force client=${if (client != null) "present" else "NULL"}")
         pendingInputMuted = muted
         muteSendJob?.cancel()
         muteSendJob = clientCoroutineScope.launch {
-            if (!force) awaitClientUpdateSlot()
+            if (!force && muted) awaitClientUpdateSlot()
             val value = pendingInputMuted ?: return@launch
             pendingInputMuted = null
             if (!force && value == lastSentInputMuted) return@launch
-            lastClientUpdateAt = SystemClock.elapsedRealtime()
+            val session = client ?: return@launch
             try {
-                val session = client ?: return@launch
                 session.setInputMuted(value)
                 lastSentInputMuted = value
+                lastClientUpdateAt = SystemClock.elapsedRealtime()
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "setInputMuted failed", e)
