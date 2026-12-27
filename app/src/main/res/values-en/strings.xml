@@ -305,6 +305,8 @@
     <string name="stream_name_fallback">Live stream</string>
     <string name="stream_paused_title">Stream paused</string>
     <string name="stream_paused_hint">The host paused the stream or minimized the shared window. Playback will resume automatically.</string>
+    <string name="stream_scale_fit">Fit screen</string>
+    <string name="stream_scale_fill">Fill screen</string>
     <string name="stream_fullscreen">Fullscreen</string>
     <string name="stream_exit_fullscreen">Exit fullscreen</string>
     <string name="stream_whisper_no_targets">Set whisper targets on the main screen first</string>

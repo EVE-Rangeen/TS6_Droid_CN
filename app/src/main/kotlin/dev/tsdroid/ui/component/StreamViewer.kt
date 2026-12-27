@@ -16,15 +16,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +82,8 @@ import dev.tsdroid.stream.StreamFailure
 import dev.tsdroid.stream.StreamManager
 import dev.tsdroid.stream.StreamViewerPhase
 import dev.tsdroid.stream.StreamViewerState
+import dev.tsdroid.stream.coveredStreamSize
+import dev.tsdroid.stream.fittedStreamSize
 import dev.tsdroid.ui.icon.AppIcons
 import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
@@ -104,6 +108,9 @@ data class StreamTalkState(
 /** How long the connected-view controls stay visible without interaction. */
 private const val CONTROLS_HIDE_DELAY_MS = 3_000L
 private const val CONTROLS_FADE_MS = 150
+
+/** How the remote frame is mapped into the viewer. */
+private enum class StreamScaleMode { FIT, FILL }
 
 /**
  * Full-screen stream viewer opened by the green live button next to a member.
@@ -340,6 +347,8 @@ private fun ConnectedView(
     var controlsVisible by remember { mutableStateOf(true) }
     var holdingTalk by remember { mutableStateOf(false) }
     var interaction by remember { mutableIntStateOf(0) }
+    var fillScreen by rememberSaveable { mutableStateOf(false) }
+    val scaleMode = if (fillScreen) StreamScaleMode.FILL else StreamScaleMode.FIT
 
     fun keepControlsVisible() {
         controlsVisible = true
@@ -358,7 +367,7 @@ private fun ConnectedView(
     val holdingTalkState = rememberUpdatedState(holdingTalk)
 
     Box(Modifier.fillMaxSize()) {
-        StreamVideoSurface(Modifier.fillMaxSize())
+        StreamVideoSurface(Modifier.fillMaxSize(), scaleMode)
         if (state.paused) {
             PausedOverlay(Modifier.fillMaxSize())
         }
@@ -410,6 +419,15 @@ private fun ConnectedView(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                TextButton(onClick = {
+                    keepControlsVisible()
+                    fillScreen = !fillScreen
+                }) {
+                    Text(
+                        text = stringResource(if (fillScreen) R.string.stream_scale_fit else R.string.stream_scale_fill),
+                        color = Color.White,
+                    )
                 }
                 IconButton(onClick = {
                     keepControlsVisible()
@@ -737,18 +755,47 @@ private fun EndedView(state: StreamViewerState) {
 }
 
 @Composable
-private fun StreamVideoSurface(modifier: Modifier = Modifier) {
-    // Match the surface to the decoded frame's aspect ratio so landscape screen
-    // shares are letterboxed instead of cropped on a portrait screen.
+private fun StreamVideoSurface(modifier: Modifier = Modifier, scaleMode: StreamScaleMode = StreamScaleMode.FIT) {
+    // WebRTC's SurfaceViewRenderer scales a frame to fit the surface, so the
+    // surface itself must carry the desired size:
+    //  * FIT  (contain): largest bounds with the frame aspect inside the viewer
+    //    (pillarbox on wide phones in landscape, letterbox in portrait).
+    //  * FILL (cover): smallest bounds with the frame aspect covering the viewer;
+    //    the centred overflow is clipped at the screen edges (center crop).
+    // Sizing the view from min(width, height) rather than always filling the
+    // width is what keeps a 16:9 share from having its top and bottom cut off
+    // on a 20:9 landscape phone.
     var aspect by remember { mutableFloatStateOf(0f) }
     val main = remember { Handler(Looper.getMainLooper()) }
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        AndroidView(
-            modifier = if (aspect > 0f) {
-                Modifier.fillMaxWidth().aspectRatio(aspect)
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val viewModifier = if (aspect > 0f && maxWidth > 0.dp && maxHeight > 0.dp) {
+            val size = if (scaleMode == StreamScaleMode.FILL) {
+                coveredStreamSize(maxWidth.value, maxHeight.value, aspect)
             } else {
-                Modifier.fillMaxSize()
-            },
+                fittedStreamSize(maxWidth.value, maxHeight.value, aspect)
+            }
+            if (scaleMode == StreamScaleMode.FILL) {
+                // Cover bounds are deliberately larger than the viewer in one
+                // dimension; requiredSize lets the centred surface overflow and
+                // be clipped at the screen edges instead of being clamped back
+                // to the viewer (which would letterbox again).
+                Modifier.requiredSize(size.width.dp, size.height.dp)
+            } else {
+                Modifier.size(
+                    minOf(size.width.dp, maxWidth),
+                    minOf(size.height.dp, maxHeight),
+                )
+            }
+        } else {
+            Modifier.fillMaxSize()
+        }
+        val rendererScaling = if (scaleMode == StreamScaleMode.FILL) {
+            RendererCommon.ScalingType.SCALE_ASPECT_FILL
+        } else {
+            RendererCommon.ScalingType.SCALE_ASPECT_FIT
+        }
+        AndroidView(
+            modifier = viewModifier,
             factory = { ctx ->
                 TrackingSurfaceViewRenderer(ctx).apply {
                     val egl = StreamManager.eglContext()
@@ -768,11 +815,12 @@ private fun StreamVideoSurface(modifier: Modifier = Modifier) {
                         })
                         setEnableHardwareScaler(true)
                         setMirror(false)
-                        setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                        setScalingType(rendererScaling)
                         StreamManager.bindRenderer(this)
                     }
                 }
             },
+            update = { view -> view.setScalingType(rendererScaling) },
             onRelease = { view ->
                 StreamManager.unbindRenderer(view)
                 runCatching { view.release() }

@@ -306,6 +306,8 @@
     <string name="stream_name_fallback">Flux en direct</string>
     <string name="stream_paused_title">Flux en pause</string>
     <string name="stream_paused_hint">L’hôte a mis le flux en pause ou réduit la fenêtre partagée. La lecture reprendra automatiquement.</string>
+    <string name="stream_scale_fit">Ajuster</string>
+    <string name="stream_scale_fill">Remplir</string>
     <string name="stream_fullscreen">Plein écran</string>
     <string name="stream_exit_fullscreen">Quitter le plein écran</string>
     <string name="stream_whisper_no_targets">Choisissez d’abord une cible de chuchotement dans l’écran principal</string>
