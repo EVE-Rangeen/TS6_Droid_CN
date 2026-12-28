@@ -1,13 +1,15 @@
 name: Android Release (Signed APK → GitHub Release)
 
-# 推送 v*.*.*-Han-Rangeen 格式的 tag 自动构建正式签名包并发布 Release。
-# 应用内「检查更新」读取的就是这里发布的 latest 正式 Release：
-#   - Release 必须是正式发布（非 draft / 非 prerelease）
-#   - 资产里有且仅有一个 .apk（UpdateChecker 取第一个以 .apk 结尾的资产）
+# 推送 tag 自动构建签名包并发布 Release：
+#   - v*.*.*-Han-Rangeen            → 正式 Release
+#   - v*.*.*-Han-Rangeen-<suffix>   → 预发布（Pre-release），如 -rc.1 / -beta.1
+# 应用内「检查更新」读取的是 GitHub 的 /releases/latest，只会返回正式 Release，
+# 所以预发布不会触发普通用户的应用内更新提示。资产里应有一个 .apk。
 on:
   push:
     tags:
       - 'v*.*.*-Han-Rangeen'
+      - 'v*.*.*-Han-Rangeen-*'
   # 允许手动重跑：在 Actions 页面选择某个 tag 作为 ref 触发即可，
   # GITHUB_REF_NAME 仍然是 tag 名，产物与推送 tag 完全一致。
   workflow_dispatch:
@@ -39,6 +41,30 @@ jobs:
           echo "tag=$TAG_VERSION versionName=$DECLARED"
           if [ "$TAG_VERSION" != "$DECLARED" ]; then
             echo "::error::tag ($GITHUB_REF_NAME) does not match versionName ($DECLARED). Bump the version in app/build.gradle.kts and tag that commit."
+            exit 1
+          fi
+
+      - name: Determine release channel
+        id: channel
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$VERSION" == *-Han-Rangeen ]]; then
+            BASE_VERSION="${VERSION%-Han-Rangeen}"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "asset_version=${BASE_VERSION}" >> "$GITHUB_OUTPUT"
+            echo "Release channel: stable (${BASE_VERSION})"
+          elif [[ "$VERSION" == *-Han-Rangeen-* ]]; then
+            BASE_VERSION="${VERSION%%-Han-Rangeen-*}"
+            SUFFIX="${VERSION##*-Han-Rangeen-}"
+            if [[ -z "$BASE_VERSION" || -z "$SUFFIX" ]]; then
+              echo "::error::Invalid pre-release tag '$GITHUB_REF_NAME'"
+              exit 1
+            fi
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "asset_version=${BASE_VERSION}-${SUFFIX}" >> "$GITHUB_OUTPUT"
+            echo "Release channel: pre-release (${BASE_VERSION}-${SUFFIX})"
+          else
+            echo "::error::Unsupported tag '$GITHUB_REF_NAME'. Expected vX.Y.Z-Han-Rangeen or vX.Y.Z-Han-Rangeen-<suffix>"
             exit 1
           fi
 
@@ -86,15 +112,12 @@ jobs:
       - name: Rename APK and compute SHA-256
         if: steps.signing.outputs.configured == 'true'
         run: |
-          # 资产名：去掉 tag 的 v 前缀与 -Han-Rangeen 后缀，
-          # 得到 TS6_Droid_Rangeen-<版本>.apk（如 TS6_Droid_Rangeen-2.3.0.apk）
-          VERSION="${GITHUB_REF_NAME#v}"
-          BASE_VERSION="${VERSION%-Han-Rangeen}"
-          NAME="TS6_Droid_Rangeen-${BASE_VERSION}.apk"
+          # 正式版：TS6_Droid_Rangeen-<x.y.z>.apk
+          # 预发布：TS6_Droid_Rangeen-<x.y.z>-<suffix>.apk（如 2.4.0-rc.1）
+          NAME="TS6_Droid_Rangeen-${{ steps.channel.outputs.asset_version }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
           sha256sum "$NAME" > "$NAME.sha256"
           echo "ASSET=$NAME" >> "$GITHUB_ENV"
-          echo "VERSION=$BASE_VERSION" >> "$GITHUB_ENV"
 
       - name: Pick release notes
         if: steps.signing.outputs.configured == 'true'
@@ -120,10 +143,12 @@ jobs:
             ${{ env.ASSET }}.sha256
           # body_path 为空时 action 会退回 body
           body_path: ${{ steps.notes.outputs.path }}
+          prerelease: ${{ steps.channel.outputs.prerelease == 'true' }}
           body: |
             TS6 Droid 简中版（Rangeen 分支）${{ github.ref_name }}
 
-            - 正式签名安装包：`${{ env.ASSET }}`（可直接覆盖更新）
+            - 发布类型：${{ steps.channel.outputs.prerelease == 'true' && '预发布（Pre-release，不会推送到应用内更新）' || '正式发布' }}
+            - 签名安装包：`${{ env.ASSET }}`
             - SHA-256 校验值见同名 `.sha256` 文件
             - 本次更新要点见 [README 更新日志](https://github.com/${{ github.repository }}/blob/main/README.md#更新日志)
             - 本 tag 对应完整源码（GPLv3）
