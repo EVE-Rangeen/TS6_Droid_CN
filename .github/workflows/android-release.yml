@@ -113,7 +113,7 @@ jobs:
         if: steps.signing.outputs.configured == 'true'
         run: |
           # 正式版：TS6_Droid_Rangeen-<x.y.z>.apk
-          # 预发布：TS6_Droid_Rangeen-<x.y.z>-<suffix>.apk（如 2.4.0-rc.1）
+          # 预发布：TS6_Droid_Rangeen-<x.y.z>-<suffix>.apk（如 2.3.2-rc.1）
           NAME="TS6_Droid_Rangeen-${{ steps.channel.outputs.asset_version }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$NAME"
           sha256sum "$NAME" > "$NAME.sha256"
