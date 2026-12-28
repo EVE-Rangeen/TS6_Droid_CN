@@ -14,8 +14,8 @@ android {
         applicationId = "com.yuaxi.ts6droid.cn"
         minSdk = 29
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.3.1-Han-Rangeen"
+        versionCode = 20
+        versionName = "2.4.0-Han-Rangeen-rc.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
